@@ -68,6 +68,7 @@ dependencies:
   # Immutable models
   freezed_annotation: ^3.0.0
   json_annotation: ^4.9.0
+  image: ^4.9.1
 
 dev_dependencies:
   flutter_test:
@@ -83,5 +84,6 @@ flutter:
   uses-material-design: true
   assets:
     - assets/icon/
+    - assets/fonts/
 
 
