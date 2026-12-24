@@ -28,10 +28,7 @@ class PdfOrganizerService {
       final inputDoc = PdfDocument(inputBytes: bytes);
 
       for (int i = 0; i < inputDoc.pages.count; i++) {
-        // Create page and draw template from input document page
-        final template = inputDoc.pages[i].createTemplate();
-        final newPage = outputDoc.pages.add();
-        newPage.graphics.drawPdfTemplate(template, const Offset(0, 0));
+        _copyPage(inputDoc, i, outputDoc);
       }
 
       inputDoc.dispose();
@@ -66,9 +63,7 @@ class PdfOrganizerService {
 
       final splitDoc = PdfDocument();
       for (int p = startPage - 1; p < endPage; p++) {
-        final template = inputDoc.pages[p].createTemplate();
-        final newPage = splitDoc.pages.add();
-        newPage.graphics.drawPdfTemplate(template, const Offset(0, 0));
+        _copyPage(inputDoc, p, splitDoc);
       }
 
       final splitBytes = await splitDoc.save();
@@ -101,9 +96,7 @@ class PdfOrganizerService {
     for (final pageNum in newPageOrder) {
       final idx = pageNum - 1;
       if (idx >= 0 && idx < inputDoc.pages.count) {
-        final template = inputDoc.pages[idx].createTemplate();
-        final newPage = outputDoc.pages.add();
-        newPage.graphics.drawPdfTemplate(template, const Offset(0, 0));
+        _copyPage(inputDoc, idx, outputDoc);
       }
     }
 
@@ -113,5 +106,24 @@ class PdfOrganizerService {
 
     await File(outputPath).writeAsBytes(outBytes);
     return outputPath;
+  }
+
+  /// Copies page [index] of [src] into [dst] at its original size, with no
+  /// margins. Default page settings (A4 + 40 pt margins) would shift and crop
+  /// any non-A4 page, which is what scans usually are.
+  void _copyPage(PdfDocument src, int index, PdfDocument dst) {
+    final srcPage = src.pages[index];
+    final size = srcPage.size;
+    final section = dst.sections!.add();
+    section.pageSettings.margins.all = 0;
+    // Syncfusion swaps width/height to match orientation, so set it first.
+    section.pageSettings.orientation = size.width > size.height
+        ? PdfPageOrientation.landscape
+        : PdfPageOrientation.portrait;
+    section.pageSettings.size = size;
+    section.pages
+        .add()
+        .graphics
+        .drawPdfTemplate(srcPage.createTemplate(), Offset.zero, size);
   }
 }

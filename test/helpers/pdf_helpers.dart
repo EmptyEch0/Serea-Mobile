@@ -33,6 +33,10 @@ Uint8List makeSizedPdf(List<(Size, String)> pages) {
   for (final (size, label) in pages) {
     final section = doc.sections!.add();
     section.pageSettings.margins.all = 0;
+    // Syncfusion swaps width/height to match orientation, so set it first.
+    section.pageSettings.orientation = size.width > size.height
+        ? sf.PdfPageOrientation.landscape
+        : sf.PdfPageOrientation.portrait;
     section.pageSettings.size = size;
     section.pages.add().graphics.drawString(label, font,
         bounds: const Rect.fromLTWH(10, 10, 200, 20));
