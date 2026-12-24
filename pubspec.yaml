@@ -1,0 +1,87 @@
+name: serea
+description: "Serea – Offline AI Document Assistant. A premium offline document manager."
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.8.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # State Management
+  flutter_riverpod: ^2.6.1
+  riverpod_annotation: ^2.6.1
+
+  # Routing
+  go_router: ^14.8.1
+
+  # Local Storage
+  hive_ce: ^2.10.0
+  hive_ce_flutter: ^2.3.4
+
+  # PDF Viewing
+  pdfrx: ^2.4.7
+  pdf: ^3.10.8
+
+  # HTTP Client
+  http: ^1.2.1
+
+  # PDF text extraction (reading)
+  syncfusion_flutter_pdf: ^34.2.2
+
+  # Excel & CSV parsing
+  excel_plus: ^2.12.5
+  csv: ^6.0.0
+
+  # Archive for DOCX generation
+  archive: ^4.0.7
+ 
+  # File Picking & Drag-Drop
+  file_picker: ^8.3.7
+  desktop_drop: ^0.5.0
+
+
+  # Path & File utilities
+  path_provider: ^2.1.5
+  path: ^1.9.1
+  mime: ^2.0.0
+
+  # Typography
+  google_fonts: ^6.2.1
+
+  # Voice TTS
+  flutter_tts: ^4.1.1
+
+  # Local LLM Inference
+  llamadart: ^0.8.12
+
+  # Utilities
+  uuid: ^4.5.1
+  crypto: ^3.0.6
+  intl: ^0.20.2
+  share_plus: ^10.1.4
+  printing: ^5.13.5
+  url_launcher: ^6.3.1
+
+  # Immutable models
+  freezed_annotation: ^3.0.0
+  json_annotation: ^4.9.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+  build_runner: ^2.4.15
+  freezed: ^3.0.0
+  json_serializable: ^6.9.5
+  riverpod_generator: ^2.6.5
+  hive_ce_generator: ^1.9.2
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/icon/
+
+
