@@ -20,6 +20,7 @@ import '../../features/ai/presentation/study_book_preview_screen.dart';
 import '../../features/conversion/presentation/conversion_screen.dart';
 import '../../features/pdf_editor/presentation/pdf_editor_screen.dart';
 import '../../features/pdf_organizer/presentation/pdf_organizer_screen.dart';
+import '../../features/tools/presentation/qr_screens.dart';
 import '../../features/tools/presentation/tools_screen.dart';
 import '../../features/chat/presentation/doc_chat_screen.dart';
 import '../../features/ai/presentation/question_paper_generator_screen.dart';
@@ -50,6 +51,8 @@ abstract final class AppRoutes {
   static const String pdfOrganizer = '/pdf-organizer';
   static const String docChat = '/doc-chat/:id';
   static const String reviewScan = '/review-scan';
+  static const String qrScan = '/qr-scan';
+  static const String createQr = '/create-qr';
 
   static String previewPath(String id) => '/preview/$id';
   static String chatPath(String id) => '/chat/$id';
@@ -273,6 +276,16 @@ final appRouter = GoRouter(
       parentNavigatorKey: rootNavigatorKey,
       builder: (context, state) =>
           ReviewScanScreen(session: state.extra! as ScanSession),
+    ),
+    GoRoute(
+      path: AppRoutes.qrScan,
+      parentNavigatorKey: rootNavigatorKey,
+      builder: (context, state) => const QrScanScreen(),
+    ),
+    GoRoute(
+      path: AppRoutes.createQr,
+      parentNavigatorKey: rootNavigatorKey,
+      builder: (context, state) => const CreateQrScreen(),
     ),
     GoRoute(
       path: AppRoutes.aiSetup,

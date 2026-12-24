@@ -150,6 +150,12 @@ Future<void> editPdf(BuildContext context, WidgetRef ref) async =>
 Future<void> organizePdf(BuildContext context, WidgetRef ref) async =>
     context.push(AppRoutes.pdfOrganizer);
 
+Future<void> qrScan(BuildContext context, WidgetRef ref) async =>
+    context.push(AppRoutes.qrScan);
+
+Future<void> createQr(BuildContext context, WidgetRef ref) async =>
+    context.push(AppRoutes.createQr);
+
 Future<void> printPdf(BuildContext context, WidgetRef ref) async {
   final file = await pickOne(['pdf']);
   if (file == null) return;

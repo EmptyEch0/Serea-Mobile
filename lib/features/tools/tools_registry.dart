@@ -44,6 +44,21 @@ final List<ToolDef> allTools = [
     run: startScan,
   ),
   ToolDef(
+    id: 'qr_scan',
+    label: 'QR scan',
+    icon: Icons.qr_code_scanner_rounded,
+    section: ToolSection.scan,
+    androidOnly: true,
+    run: qrScan,
+  ),
+  ToolDef(
+    id: 'create_qr',
+    label: 'Create QR',
+    icon: Icons.qr_code_2_rounded,
+    section: ToolSection.scan,
+    run: createQr,
+  ),
+  ToolDef(
     id: 'image_to_pdf',
     label: 'Image to PDF',
     icon: Icons.image_rounded,
