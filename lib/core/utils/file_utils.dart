@@ -3,12 +3,26 @@
 /// Handles file type detection, size formatting, reading time estimation,
 /// and file extension validation.
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:path/path.dart' as p;
+import 'package:syncfusion_flutter_pdf/pdf.dart';
 
 import '../constants/app_constants.dart';
 
 abstract final class FileUtils {
+  /// Real page count of a PDF, or 1 when it can't be parsed (e.g. encrypted).
+  static int pdfPageCount(Uint8List bytes) {
+    try {
+      final doc = PdfDocument(inputBytes: bytes);
+      final count = doc.pages.count;
+      doc.dispose();
+      return count;
+    } catch (_) {
+      return 1;
+    }
+  }
+
   /// Returns `true` if the file extension is supported by DocFusion.
   static bool isSupportedFile(String path) {
     final ext = p.extension(path).toLowerCase().replaceFirst('.', '');

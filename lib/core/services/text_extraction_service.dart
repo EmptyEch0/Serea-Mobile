@@ -68,7 +68,9 @@ class TextExtractionService {
     }
 
     try {
-      final extLower = fileExtension.toLowerCase();
+      // Callers pass both 'pdf' and '.pdf'; normalize once for every branch.
+      final lower = fileExtension.toLowerCase();
+      final extLower = lower.startsWith('.') ? lower : '.$lower';
 
       if (extLower == '.pdf') {
         final pdfResult = await _extractFromPdf(file);

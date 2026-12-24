@@ -106,10 +106,7 @@ class FileService {
   Future<int> _estimatePageCount(File file, String ext) async {
     switch (ext) {
       case '.pdf':
-        // A rough heuristic: ~60KB per page for average PDFs.
-        // Phase 2 will use actual PDF parsing.
-        final size = await file.length();
-        return (size / 60000).ceil().clamp(1, 10000);
+        return FileUtils.pdfPageCount(await file.readAsBytes());
       case '.txt':
       case '.rtf':
         final content = await file.readAsString();
