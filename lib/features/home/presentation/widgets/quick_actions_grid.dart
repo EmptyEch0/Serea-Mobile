@@ -7,9 +7,12 @@ import '../../../../core/constants/app_constants.dart';
 import '../../../../core/routing/app_router.dart';
 
 class QuickActionsGrid extends StatelessWidget {
-  const QuickActionsGrid({super.key, this.onUpload});
+  const QuickActionsGrid({super.key, this.onUpload, this.onScan});
 
   final VoidCallback? onUpload;
+
+  /// Phone only: OCR Scan opens the camera scanner instead of the converter.
+  final VoidCallback? onScan;
 
   static const _actions = [
     _QuickAction(
@@ -77,6 +80,8 @@ class QuickActionsGrid extends StatelessWidget {
                 );
               } else if (action.label == 'Upload') {
                 onUpload?.call();
+              } else if (action.label == 'OCR Scan' && onScan != null) {
+                onScan!.call();
               } else if (action.route != null) {
                 context.go(action.route!);
               }

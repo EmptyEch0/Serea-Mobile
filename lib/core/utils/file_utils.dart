@@ -11,6 +11,13 @@ import 'package:syncfusion_flutter_pdf/pdf.dart';
 import '../constants/app_constants.dart';
 
 abstract final class FileUtils {
+  /// A file name safe on Android and Windows: reserved characters become
+  /// `_`, and a blank name becomes `Untitled`.
+  static String safeFileName(String name) {
+    final cleaned = name.trim().replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
+    return cleaned.isEmpty ? 'Untitled' : cleaned;
+  }
+
   /// Real page count of a PDF, or 1 when it can't be parsed (e.g. encrypted).
   static int pdfPageCount(Uint8List bytes) {
     try {

@@ -22,6 +22,8 @@ import '../../features/pdf_editor/presentation/pdf_editor_screen.dart';
 import '../../features/pdf_organizer/presentation/pdf_organizer_screen.dart';
 import '../../features/chat/presentation/doc_chat_screen.dart';
 import '../../features/ai/presentation/question_paper_generator_screen.dart';
+import '../../features/scanner/data/scan_session.dart';
+import '../../features/scanner/presentation/review_scan_screen.dart';
 import '../../shared/widgets/adaptive_scaffold.dart';
 
 abstract final class AppRoutes {
@@ -45,6 +47,7 @@ abstract final class AppRoutes {
   static const String pdfEditor = '/pdf-editor';
   static const String pdfOrganizer = '/pdf-organizer';
   static const String docChat = '/doc-chat/:id';
+  static const String reviewScan = '/review-scan';
 
   static String previewPath(String id) => '/preview/$id';
   static String chatPath(String id) => '/chat/$id';
@@ -54,11 +57,13 @@ abstract final class AppRoutes {
   static String docChatPath(String id) => '/doc-chat/$id';
 }
 
-final _rootNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'root');
+/// Public so sheets can be shown from a context that outlives the screen
+/// that triggered them (e.g. the scan result sheet).
+final rootNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'root');
 final _shellNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'shell');
 
 final appRouter = GoRouter(
-  navigatorKey: _rootNavigatorKey,
+  navigatorKey: rootNavigatorKey,
   initialLocation: AppRoutes.home,
   routes: [
     ShellRoute(
@@ -143,7 +148,7 @@ final appRouter = GoRouter(
     ),
     GoRoute(
       path: AppRoutes.studyBookPreview,
-      parentNavigatorKey: _rootNavigatorKey,
+      parentNavigatorKey: rootNavigatorKey,
       pageBuilder: (context, state) {
         final bookId = state.pathParameters['id']!;
         return CustomTransitionPage(
@@ -162,7 +167,7 @@ final appRouter = GoRouter(
     ),
     GoRoute(
       path: AppRoutes.upload,
-      parentNavigatorKey: _rootNavigatorKey,
+      parentNavigatorKey: rootNavigatorKey,
       pageBuilder: (context, state) => CustomTransitionPage(
         child: const UploadScreen(),
         transitionsBuilder: (context, animation, secondaryAnimation, child) {
@@ -181,7 +186,7 @@ final appRouter = GoRouter(
     ),
     GoRoute(
       path: AppRoutes.preview,
-      parentNavigatorKey: _rootNavigatorKey,
+      parentNavigatorKey: rootNavigatorKey,
       pageBuilder: (context, state) {
         final docId = state.pathParameters['id']!;
         return CustomTransitionPage(
@@ -200,7 +205,7 @@ final appRouter = GoRouter(
     ),
     GoRoute(
       path: AppRoutes.chat,
-      parentNavigatorKey: _rootNavigatorKey,
+      parentNavigatorKey: rootNavigatorKey,
       pageBuilder: (context, state) {
         final docId = state.pathParameters['id']!;
         return CustomTransitionPage(
@@ -219,7 +224,7 @@ final appRouter = GoRouter(
     ),
     GoRoute(
       path: AppRoutes.studyMode,
-      parentNavigatorKey: _rootNavigatorKey,
+      parentNavigatorKey: rootNavigatorKey,
       pageBuilder: (context, state) {
         final docId = state.pathParameters['id']!;
         return CustomTransitionPage(
@@ -238,7 +243,7 @@ final appRouter = GoRouter(
     ),
     GoRoute(
       path: AppRoutes.meetingAssistant,
-      parentNavigatorKey: _rootNavigatorKey,
+      parentNavigatorKey: rootNavigatorKey,
       pageBuilder: (context, state) {
         final docId = state.pathParameters['id']!;
         return CustomTransitionPage(
@@ -256,15 +261,21 @@ final appRouter = GoRouter(
       },
     ),
     GoRoute(
+      path: AppRoutes.reviewScan,
+      parentNavigatorKey: rootNavigatorKey,
+      builder: (context, state) =>
+          ReviewScanScreen(session: state.extra! as ScanSession),
+    ),
+    GoRoute(
       path: AppRoutes.aiSetup,
-      parentNavigatorKey: _rootNavigatorKey,
+      parentNavigatorKey: rootNavigatorKey,
       pageBuilder: (context, state) => const NoTransitionPage(
         child: ModelSetupScreen(),
       ),
     ),
     GoRoute(
       path: AppRoutes.docChat,
-      parentNavigatorKey: _rootNavigatorKey,
+      parentNavigatorKey: rootNavigatorKey,
       pageBuilder: (context, state) {
         final docId = state.pathParameters['id']!;
         return CustomTransitionPage(

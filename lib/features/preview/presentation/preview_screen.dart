@@ -726,6 +726,10 @@ class _PreviewScreenState extends ConsumerState<PreviewScreen> {
           isBinary: true,
           extension: doc.extension,
         );
+      case '.jpg':
+      case '.jpeg':
+      case '.png':
+        return InteractiveViewer(child: Center(child: Image.file(File(doc.path))));
       default:
         return const Center(
           child: Text('Unsupported file type for preview'),

@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:file_picker/file_picker.dart';
 
+import '../../scanner/presentation/start_scan.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/routing/app_router.dart';
 import '../../../core/utils/responsive_utils.dart';
@@ -102,7 +103,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       _buildSearchResults(context, searchResults),
                     ] else ...[
                       // Quick Actions
-                      QuickActionsGrid(onUpload: _pickAndUpload),
+                      QuickActionsGrid(
+                        onUpload: _pickAndUpload,
+                        onScan: Platform.isAndroid
+                            ? () => startScan(context, ref)
+                            : null,
+                      ),
                       const SizedBox(height: 32),
 
                       // Recent Documents
