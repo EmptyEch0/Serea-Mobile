@@ -23,6 +23,20 @@ import '../../home/providers/home_providers.dart';
 /// View mode: grid or list.
 final recentViewModeProvider = StateProvider<bool>((ref) => true); // true=grid
 
+enum FilesFilter { all, scans, favorites }
+
+final filesFilterProvider = StateProvider<FilesFilter>(
+  (ref) => FilesFilter.all,
+);
+
+/// Keeps input order.
+List<DocumentEntity> filterDocs(List<DocumentEntity> docs, FilesFilter f) =>
+    switch (f) {
+      FilesFilter.all => docs,
+      FilesFilter.scans => docs.where((d) => d.tags.contains('scan')).toList(),
+      FilesFilter.favorites => docs.where((d) => d.isFavorite).toList(),
+    };
+
 class RecentScreen extends ConsumerWidget {
   const RecentScreen({super.key});
 
@@ -30,6 +44,7 @@ class RecentScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final docsAsync = ref.watch(allDocumentsProvider);
     final isGrid = ref.watch(recentViewModeProvider);
+    final filter = ref.watch(filesFilterProvider);
     final padding = getPagePadding(context);
 
     return Scaffold(
@@ -47,21 +62,18 @@ class RecentScreen extends ConsumerWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Recent Documents',
-                            style: Theme.of(context)
-                                .textTheme
-                                .headlineSmall
+                            isDesktopLayout(context)
+                                ? 'Recent Documents'
+                                : 'Files',
+                            style: Theme.of(context).textTheme.headlineSmall
                                 ?.copyWith(fontWeight: FontWeight.w700),
                           ),
                           const SizedBox(height: 4),
                           docsAsync.whenOrNull(
                                 data: (docs) => Text(
                                   '${docs.length} documents',
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .bodySmall
-                                      ?.copyWith(
-                                          color: AppColors.textTertiary),
+                                  style: Theme.of(context).textTheme.bodySmall
+                                      ?.copyWith(color: AppColors.textTertiary),
                                 ),
                               ) ??
                               const SizedBox.shrink(),
@@ -80,16 +92,20 @@ class RecentScreen extends ConsumerWidget {
                           _ViewToggleButton(
                             icon: Icons.grid_view_rounded,
                             isActive: isGrid,
-                            onTap: () => ref
-                                .read(recentViewModeProvider.notifier)
-                                .state = true,
+                            onTap: () =>
+                                ref
+                                        .read(recentViewModeProvider.notifier)
+                                        .state =
+                                    true,
                           ),
                           _ViewToggleButton(
                             icon: Icons.view_list_rounded,
                             isActive: !isGrid,
-                            onTap: () => ref
-                                .read(recentViewModeProvider.notifier)
-                                .state = false,
+                            onTap: () =>
+                                ref
+                                        .read(recentViewModeProvider.notifier)
+                                        .state =
+                                    false,
                           ),
                         ],
                       ),
@@ -99,36 +115,60 @@ class RecentScreen extends ConsumerWidget {
               ),
             ),
 
-            const SliverToBoxAdapter(child: SizedBox(height: 24)),
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(padding, 16, padding, 16),
+              sliver: SliverToBoxAdapter(
+                child: Wrap(
+                  spacing: 8,
+                  children: [
+                    for (final (f, label) in const [
+                      (FilesFilter.all, 'All'),
+                      (FilesFilter.scans, 'Scans'),
+                      (FilesFilter.favorites, 'Favorites'),
+                    ])
+                      ChoiceChip(
+                        label: Text(label),
+                        selected: filter == f,
+                        onSelected: (_) =>
+                            ref.read(filesFilterProvider.notifier).state = f,
+                      ),
+                  ],
+                ),
+              ),
+            ),
 
             // ── Document Grid/List ─────────────────────────────
             docsAsync.when(
               loading: () => const SliverFillRemaining(
                 child: Center(child: CircularProgressIndicator()),
               ),
-              error: (e, _) => SliverFillRemaining(
-                child: Center(child: Text('Error: $e')),
-              ),
-              data: (docs) {
+              error: (e, _) =>
+                  SliverFillRemaining(child: Center(child: Text('Error: $e'))),
+              data: (allDocs) {
+                final docs = filterDocs(allDocs, filter);
                 if (docs.isEmpty) {
-                  return const SliverFillRemaining(
-                    child: EmptyState(
-                      icon: Icons.description_outlined,
-                      title: 'No documents yet',
-                      subtitle:
-                          'Upload your first document to see it here',
-                    ),
+                  return SliverFillRemaining(
+                    child: allDocs.isEmpty
+                        ? const EmptyState(
+                            icon: Icons.description_outlined,
+                            title: 'No documents yet',
+                            subtitle:
+                                'Upload your first document to see it here',
+                          )
+                        : const EmptyState(
+                            icon: Icons.filter_list_rounded,
+                            title: 'Nothing here yet',
+                            subtitle: 'No documents match this filter',
+                          ),
                   );
                 }
 
                 if (isGrid) {
                   final columns = getGridColumns(context);
                   return SliverPadding(
-                    padding:
-                        EdgeInsets.symmetric(horizontal: padding),
+                    padding: EdgeInsets.symmetric(horizontal: padding),
                     sliver: SliverGrid(
-                      gridDelegate:
-                          SliverGridDelegateWithFixedCrossAxisCount(
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                         crossAxisCount: columns,
                         crossAxisSpacing: 14,
                         mainAxisSpacing: 14,
@@ -226,9 +266,7 @@ class RecentScreen extends ConsumerWidget {
           ),
         );
         if (confirmed == true) {
-          ref
-              .read(documentOperationsProvider.notifier)
-              .deleteDocument(doc.id);
+          ref.read(documentOperationsProvider.notifier).deleteDocument(doc.id);
         }
       },
       onShare: () {

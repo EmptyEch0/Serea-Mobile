@@ -22,16 +22,21 @@ const passwordProtectedMessage =
 /// Runs [work] behind a progress dialog. Errors become a SnackBar and the
 /// result is null.
 Future<T?> runTool<T>(
-    BuildContext context, String label, Future<T> Function() work) async {
+  BuildContext context,
+  String label,
+  Future<T> Function() work,
+) async {
   showDialog<void>(
     context: context,
     barrierDismissible: false,
     builder: (_) => AlertDialog(
-      content: Row(children: [
-        const CircularProgressIndicator(),
-        const SizedBox(width: 20),
-        Expanded(child: Text(label)),
-      ]),
+      content: Row(
+        children: [
+          const CircularProgressIndicator(),
+          const SizedBox(width: 20),
+          Expanded(child: Text(label)),
+        ],
+      ),
     ),
   );
   try {
@@ -41,8 +46,9 @@ Future<T?> runTool<T>(
   } catch (e) {
     if (context.mounted) {
       Navigator.of(context, rootNavigator: true).pop();
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(toolErrorMessage(e))));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(toolErrorMessage(e))));
     }
     return null;
   }
@@ -59,15 +65,19 @@ String toolErrorMessage(Object e) {
 }
 
 Future<File?> pickOne(List<String> exts) async {
-  final r = await FilePicker.platform
-      .pickFiles(type: FileType.custom, allowedExtensions: exts);
+  final r = await FilePicker.platform.pickFiles(
+    type: FileType.custom,
+    allowedExtensions: exts,
+  );
   final path = r?.files.single.path;
   return path == null ? null : File(path);
 }
 
 /// Imports outputs (file name → bytes) into the library.
 Future<List<DocumentEntity>> importOutputs(
-    WidgetRef ref, Map<String, Uint8List> files) async {
+  WidgetRef ref,
+  Map<String, Uint8List> files,
+) async {
   final tmp = await Directory.systemTemp.createTemp('serea_tool');
   final ops = ref.read(documentOperationsProvider.notifier);
   final docs = <DocumentEntity>[];
@@ -90,8 +100,12 @@ Future<void> saveOutput(
 }) async {
   final docs = await importOutputs(ref, {fileName: bytes});
   if (context.mounted) {
-    await showResultSheet(context,
-        docs: docs, warning: warning, allowOpen: allowOpen);
+    await showResultSheet(
+      context,
+      docs: docs,
+      warning: warning,
+      allowOpen: allowOpen,
+    );
   }
 }
 
@@ -114,8 +128,13 @@ Future<void> wordToPdf(BuildContext context, WidgetRef ref) async {
 Future<void> pdfToWord(BuildContext context, WidgetRef ref) async {
   final file = await pickOne(['pdf']);
   if (file == null || !context.mounted) return;
-  final bytes = await runTool(context, 'Converting to Word…', () async =>
-      ref.read(pdfToDocxServiceProvider).convertPdfToDocx(await file.readAsBytes()));
+  final bytes = await runTool(
+    context,
+    'Converting to Word…',
+    () async => ref
+        .read(pdfToDocxServiceProvider)
+        .convertPdfToDocx(await file.readAsBytes()),
+  );
   if (bytes != null && context.mounted) {
     await saveOutput(context, ref, bytes, '${baseName(file)}.docx');
   }

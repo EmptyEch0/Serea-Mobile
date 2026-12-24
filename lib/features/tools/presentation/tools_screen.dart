@@ -19,45 +19,53 @@ class ToolsScreen extends ConsumerWidget {
     return Scaffold(
       backgroundColor: AppColors.background,
       body: SafeArea(
-        child: CustomScrollView(slivers: [
-          SliverPadding(
-            padding: EdgeInsets.fromLTRB(pad, 20, pad, 4),
-            sliver: const SliverToBoxAdapter(
-              child: Text('Tools',
+        child: CustomScrollView(
+          slivers: [
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(pad, 20, pad, 4),
+              sliver: const SliverToBoxAdapter(
+                child: Text(
+                  'Tools',
                   style: TextStyle(
-                      fontSize: 26,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.textPrimary)),
+                    fontSize: 26,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+              ),
             ),
-          ),
-          for (final section in ToolSection.values)
-            if (tools.any((t) => t.section == section)) ...[
-              SliverPadding(
-                padding: EdgeInsets.fromLTRB(pad, 20, pad, 10),
-                sliver: SliverToBoxAdapter(
-                  child: Text(section.title,
+            for (final section in ToolSection.values)
+              if (tools.any((t) => t.section == section)) ...[
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(pad, 20, pad, 10),
+                  sliver: SliverToBoxAdapter(
+                    child: Text(
+                      section.title,
                       style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.textPrimary)),
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                  ),
                 ),
-              ),
-              SliverPadding(
-                padding: EdgeInsets.symmetric(horizontal: pad),
-                sliver: SliverGrid.count(
-                  crossAxisCount: columns,
-                  mainAxisSpacing: 12,
-                  crossAxisSpacing: 12,
-                  childAspectRatio: 1.05,
-                  children: [
-                    for (final t in tools.where((t) => t.section == section))
-                      _ToolCard(tool: t, onTap: () => t.run(context, ref)),
-                  ],
+                SliverPadding(
+                  padding: EdgeInsets.symmetric(horizontal: pad),
+                  sliver: SliverGrid.count(
+                    crossAxisCount: columns,
+                    mainAxisSpacing: 12,
+                    crossAxisSpacing: 12,
+                    childAspectRatio: 1.05,
+                    children: [
+                      for (final t in tools.where((t) => t.section == section))
+                        _ToolCard(tool: t, onTap: () => t.run(context, ref)),
+                    ],
+                  ),
                 ),
-              ),
-            ],
-          const SliverToBoxAdapter(child: SizedBox(height: 32)),
-        ]),
+              ],
+            const SliverToBoxAdapter(child: SizedBox(height: 32)),
+          ],
+        ),
       ),
     );
   }
@@ -82,7 +90,11 @@ class _ToolCard extends StatelessWidget {
             borderRadius: BorderRadius.circular(AppConstants.radiusMD),
             border: Border.all(color: AppColors.divider),
             boxShadow: const [
-              BoxShadow(color: AppColors.shadowLight, blurRadius: 12, offset: Offset(0, 4)),
+              BoxShadow(
+                color: AppColors.shadowLight,
+                blurRadius: 12,
+                offset: Offset(0, 4),
+              ),
             ],
           ),
           padding: const EdgeInsets.all(8),
@@ -99,14 +111,17 @@ class _ToolCard extends StatelessWidget {
                 child: Icon(tool.icon, color: AppColors.accent, size: 22),
               ),
               const SizedBox(height: 8),
-              Text(tool.label,
-                  textAlign: TextAlign.center,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.textPrimary)),
+              Text(
+                tool.label,
+                textAlign: TextAlign.center,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textPrimary,
+                ),
+              ),
             ],
           ),
         ),

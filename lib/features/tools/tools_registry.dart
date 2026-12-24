@@ -35,16 +35,66 @@ class ToolDef {
 }
 
 final List<ToolDef> allTools = [
-  ToolDef(id: 'scan', label: 'Scan document', icon: Icons.document_scanner_rounded, section: ToolSection.scan, androidOnly: true, run: startScan),
-  ToolDef(id: 'image_to_pdf', label: 'Image to PDF', icon: Icons.image_rounded, section: ToolSection.toPdf, run: startImageToPdf),
-  ToolDef(id: 'word_to_pdf', label: 'Word to PDF', icon: Icons.description_rounded, section: ToolSection.toPdf, run: wordToPdf),
-  ToolDef(id: 'pdf_to_word', label: 'PDF to Word', icon: Icons.article_rounded, section: ToolSection.fromPdf, run: pdfToWord),
-  ToolDef(id: 'edit_pdf', label: 'Edit PDF', icon: Icons.edit_note_rounded, section: ToolSection.secure, run: editPdf),
-  ToolDef(id: 'split_pdf', label: 'Split PDF', icon: Icons.call_split_rounded, section: ToolSection.secure, run: organizePdf),
-  ToolDef(id: 'merge_pdf', label: 'Merge PDF', icon: Icons.merge_type_rounded, section: ToolSection.secure, run: organizePdf),
-  ToolDef(id: 'print_pdf', label: 'Print PDF', icon: Icons.print_rounded, section: ToolSection.secure, run: printPdf),
+  ToolDef(
+    id: 'scan',
+    label: 'Scan document',
+    icon: Icons.document_scanner_rounded,
+    section: ToolSection.scan,
+    androidOnly: true,
+    run: startScan,
+  ),
+  ToolDef(
+    id: 'image_to_pdf',
+    label: 'Image to PDF',
+    icon: Icons.image_rounded,
+    section: ToolSection.toPdf,
+    run: startImageToPdf,
+  ),
+  ToolDef(
+    id: 'word_to_pdf',
+    label: 'Word to PDF',
+    icon: Icons.description_rounded,
+    section: ToolSection.toPdf,
+    run: wordToPdf,
+  ),
+  ToolDef(
+    id: 'pdf_to_word',
+    label: 'PDF to Word',
+    icon: Icons.article_rounded,
+    section: ToolSection.fromPdf,
+    run: pdfToWord,
+  ),
+  ToolDef(
+    id: 'edit_pdf',
+    label: 'Edit PDF',
+    icon: Icons.edit_note_rounded,
+    section: ToolSection.secure,
+    run: editPdf,
+  ),
+  ToolDef(
+    id: 'split_pdf',
+    label: 'Split PDF',
+    icon: Icons.call_split_rounded,
+    section: ToolSection.secure,
+    run: organizePdf,
+  ),
+  ToolDef(
+    id: 'merge_pdf',
+    label: 'Merge PDF',
+    icon: Icons.merge_type_rounded,
+    section: ToolSection.secure,
+    run: organizePdf,
+  ),
+  ToolDef(
+    id: 'print_pdf',
+    label: 'Print PDF',
+    icon: Icons.print_rounded,
+    section: ToolSection.secure,
+    run: printPdf,
+  ),
 ];
 
-List<ToolDef> toolsFor(TargetPlatform platform) => platform == TargetPlatform.android
+List<ToolDef> toolsFor(TargetPlatform platform) =>
+    platform == TargetPlatform.android
     ? allTools
     : allTools.where((t) => !t.androidOnly).toList();

@@ -3,22 +3,64 @@
 ///
 /// This is the shell for the main app, wrapping all tabbed routes.
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/responsive_utils.dart';
 import '../../core/routing/app_router.dart';
+import '../../features/scanner/presentation/start_scan.dart';
 
 /// Navigation destinations shared between bottom nav and rail.
 const _destinations = [
-  _NavItem(icon: Icons.home_outlined, selectedIcon: Icons.home_rounded, label: 'Home', path: AppRoutes.home),
-  _NavItem(icon: Icons.edit_note_outlined, selectedIcon: Icons.edit_note_rounded, label: 'PDF Editor', path: AppRoutes.pdfEditor),
-  _NavItem(icon: Icons.transform_outlined, selectedIcon: Icons.transform_rounded, label: 'Converter', path: AppRoutes.converter),
-  _NavItem(icon: Icons.handyman_outlined, selectedIcon: Icons.handyman_rounded, label: 'Tools', path: AppRoutes.tools),
-  _NavItem(icon: Icons.auto_awesome_outlined, selectedIcon: Icons.auto_awesome_rounded, label: 'AI Assistant', path: AppRoutes.aiDashboard),
-  _NavItem(icon: Icons.access_time_outlined, selectedIcon: Icons.access_time_filled, label: 'Recent', path: AppRoutes.recent),
-  _NavItem(icon: Icons.star_outline_rounded, selectedIcon: Icons.star_rounded, label: 'Favorites', path: AppRoutes.favorites),
-  _NavItem(icon: Icons.settings_outlined, selectedIcon: Icons.settings_rounded, label: 'Settings', path: AppRoutes.settings),
+  _NavItem(
+    icon: Icons.home_outlined,
+    selectedIcon: Icons.home_rounded,
+    label: 'Home',
+    path: AppRoutes.home,
+  ),
+  _NavItem(
+    icon: Icons.edit_note_outlined,
+    selectedIcon: Icons.edit_note_rounded,
+    label: 'PDF Editor',
+    path: AppRoutes.pdfEditor,
+  ),
+  _NavItem(
+    icon: Icons.transform_outlined,
+    selectedIcon: Icons.transform_rounded,
+    label: 'Converter',
+    path: AppRoutes.converter,
+  ),
+  _NavItem(
+    icon: Icons.handyman_outlined,
+    selectedIcon: Icons.handyman_rounded,
+    label: 'Tools',
+    path: AppRoutes.tools,
+  ),
+  _NavItem(
+    icon: Icons.auto_awesome_outlined,
+    selectedIcon: Icons.auto_awesome_rounded,
+    label: 'AI Assistant',
+    path: AppRoutes.aiDashboard,
+  ),
+  _NavItem(
+    icon: Icons.access_time_outlined,
+    selectedIcon: Icons.access_time_filled,
+    label: 'Recent',
+    path: AppRoutes.recent,
+  ),
+  _NavItem(
+    icon: Icons.star_outline_rounded,
+    selectedIcon: Icons.star_rounded,
+    label: 'Favorites',
+    path: AppRoutes.favorites,
+  ),
+  _NavItem(
+    icon: Icons.settings_outlined,
+    selectedIcon: Icons.settings_rounded,
+    label: 'Settings',
+    path: AppRoutes.settings,
+  ),
 ];
 
 class _NavItem {
@@ -65,11 +107,7 @@ class AdaptiveScaffold extends StatelessWidget {
       );
     }
 
-    return _MobileLayout(
-      selectedIndex: selectedIndex,
-      onDestinationSelected: (i) => _onDestinationSelected(context, i),
-      child: child,
-    );
+    return _PhoneLayout(child: child);
   }
 }
 
@@ -125,7 +163,7 @@ class _DesktopLayout extends StatelessWidget {
                           gradient: const LinearGradient(
                             colors: [
                               AppColors.accentGradientStart,
-                              AppColors.accentGradientEnd
+                              AppColors.accentGradientEnd,
                             ],
                             begin: Alignment.topLeft,
                             end: Alignment.bottomRight,
@@ -208,7 +246,9 @@ class _DesktopLayout extends StatelessWidget {
                   Container(
                     margin: const EdgeInsets.all(12),
                     padding: const EdgeInsets.symmetric(
-                        horizontal: 14, vertical: 12),
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
                     decoration: BoxDecoration(
                       color: const Color(0xFFF8FAFC),
                       borderRadius: BorderRadius.circular(14),
@@ -262,10 +302,7 @@ class _DesktopLayout extends StatelessWidget {
 
           // Main Screen Content Area
           Expanded(
-            child: Container(
-              color: AppColors.background,
-              child: child,
-            ),
+            child: Container(color: AppColors.background, child: child),
           ),
         ],
       ),
@@ -308,15 +345,13 @@ class _SidebarTileState extends State<_SidebarTile> {
                 ? const LinearGradient(
                     colors: [
                       AppColors.accentGradientStart,
-                      AppColors.accentGradientEnd
+                      AppColors.accentGradientEnd,
                     ],
                   )
                 : null,
             color: widget.isSelected
                 ? null
-                : (_isHovered
-                    ? const Color(0xFFF1F5F9)
-                    : Colors.transparent),
+                : (_isHovered ? const Color(0xFFF1F5F9) : Colors.transparent),
             borderRadius: BorderRadius.circular(12),
             boxShadow: widget.isSelected
                 ? const [
@@ -332,14 +367,10 @@ class _SidebarTileState extends State<_SidebarTile> {
             children: [
               const SizedBox(width: 14),
               Icon(
-                widget.isSelected
-                    ? widget.item.selectedIcon
-                    : widget.item.icon,
+                widget.isSelected ? widget.item.selectedIcon : widget.item.icon,
                 color: widget.isSelected
                     ? Colors.white
-                    : (_isHovered
-                        ? AppColors.accent
-                        : AppColors.iconSecondary),
+                    : (_isHovered ? AppColors.accent : AppColors.iconSecondary),
                 size: 20,
               ),
               if (widget.isWide) ...[
@@ -349,13 +380,14 @@ class _SidebarTileState extends State<_SidebarTile> {
                     widget.item.label,
                     style: TextStyle(
                       fontSize: 13,
-                      fontWeight:
-                          widget.isSelected ? FontWeight.w700 : FontWeight.w500,
+                      fontWeight: widget.isSelected
+                          ? FontWeight.w700
+                          : FontWeight.w500,
                       color: widget.isSelected
                           ? Colors.white
                           : (_isHovered
-                              ? AppColors.textPrimary
-                              : AppColors.textSecondary),
+                                ? AppColors.textPrimary
+                                : AppColors.textSecondary),
                     ),
                   ),
                 ),
@@ -368,49 +400,166 @@ class _SidebarTileState extends State<_SidebarTile> {
   }
 }
 
-// ── Mobile: Bottom Navigation + Content ─────────────────────────────
+// ── Phone: Home · Tools · (camera) · AI · Files ─────────────────────
 
-class _MobileLayout extends StatelessWidget {
-  const _MobileLayout({
-    required this.selectedIndex,
-    required this.onDestinationSelected,
-    required this.child,
-  });
+const _phoneTabs = [
+  _NavItem(
+    icon: Icons.home_outlined,
+    selectedIcon: Icons.home_rounded,
+    label: 'Home',
+    path: AppRoutes.home,
+  ),
+  _NavItem(
+    icon: Icons.handyman_outlined,
+    selectedIcon: Icons.handyman_rounded,
+    label: 'Tools',
+    path: AppRoutes.tools,
+  ),
+  _NavItem(
+    icon: Icons.auto_awesome_outlined,
+    selectedIcon: Icons.auto_awesome_rounded,
+    label: 'AI',
+    path: AppRoutes.aiDashboard,
+  ),
+  _NavItem(
+    icon: Icons.folder_outlined,
+    selectedIcon: Icons.folder_rounded,
+    label: 'Files',
+    path: AppRoutes.recent,
+  ),
+];
 
-  final int selectedIndex;
-  final ValueChanged<int> onDestinationSelected;
+/// Which phone tab to highlight for [location], including screens pushed
+/// from a tab (e.g. the PDF editor highlights Tools).
+int phoneTabIndexFor(String location) {
+  const tools = {
+    AppRoutes.tools,
+    AppRoutes.pdfEditor,
+    AppRoutes.converter,
+    AppRoutes.pdfOrganizer,
+  };
+  const ai = {
+    AppRoutes.aiDashboard,
+    AppRoutes.semanticSearch,
+    AppRoutes.studyBookGenerator,
+    AppRoutes.questionPaperGenerator,
+  };
+  const files = {AppRoutes.recent, AppRoutes.favorites};
+  if (tools.contains(location)) return 1;
+  if (ai.contains(location)) return 2;
+  if (files.contains(location)) return 3;
+  return 0;
+}
+
+class _PhoneLayout extends ConsumerWidget {
+  const _PhoneLayout({required this.child});
+
   final Widget child;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final selected = phoneTabIndexFor(GoRouterState.of(context).uri.path);
+    Widget tab(int i) => Expanded(
+      child: _PhoneTab(
+        item: _phoneTabs[i],
+        selected: i == selected,
+        onTap: () => context.go(_phoneTabs[i].path),
+      ),
+    );
     return Scaffold(
       body: child,
-      bottomNavigationBar: Container(
-        decoration: BoxDecoration(
-          color: AppColors.card,
-          border: Border(
-            top: BorderSide(
-              color: AppColors.divider.withValues(alpha: 0.5),
-              width: 0.5,
+      floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
+      floatingActionButton: _CameraButton(onTap: () => startScan(context, ref)),
+      bottomNavigationBar: BottomAppBar(
+        color: AppColors.card,
+        surfaceTintColor: Colors.transparent,
+        elevation: 8,
+        shadowColor: AppColors.shadowMedium,
+        shape: const CircularNotchedRectangle(),
+        notchMargin: 8,
+        height: 68,
+        padding: EdgeInsets.zero,
+        child: Row(
+          children: [tab(0), tab(1), const SizedBox(width: 76), tab(2), tab(3)],
+        ),
+      ),
+    );
+  }
+}
+
+class _PhoneTab extends StatelessWidget {
+  const _PhoneTab({
+    required this.item,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final _NavItem item;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = selected ? AppColors.accent : AppColors.iconSecondary;
+    return InkResponse(
+      onTap: onTap,
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(selected ? item.selectedIcon : item.icon, color: color),
+          const SizedBox(height: 4),
+          Text(
+            item.label,
+            style: TextStyle(
+              fontSize: 12,
+              color: color,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
             ),
           ),
-        ),
-        child: NavigationBar(
-          backgroundColor: Colors.transparent,
-          elevation: 0,
-          surfaceTintColor: Colors.transparent,
-          indicatorColor: AppColors.surface,
-          selectedIndex: selectedIndex,
-          onDestinationSelected: onDestinationSelected,
-          labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-          height: 72,
-          destinations: _destinations.map((d) {
-            return NavigationDestination(
-              icon: Icon(d.icon, color: AppColors.iconSecondary),
-              selectedIcon: Icon(d.selectedIcon, color: AppColors.accent),
-              label: d.label,
-            );
-          }).toList(),
+        ],
+      ),
+    );
+  }
+}
+
+class _CameraButton extends StatelessWidget {
+  const _CameraButton({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: 'Scan document',
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          width: 64,
+          height: 64,
+          decoration: const BoxDecoration(
+            shape: BoxShape.circle,
+            gradient: LinearGradient(
+              colors: [
+                AppColors.accentGradientStart,
+                AppColors.accentGradientEnd,
+              ],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: AppColors.shadowGlow,
+                blurRadius: 16,
+                offset: Offset(0, 6),
+              ),
+            ],
+          ),
+          child: const Icon(
+            Icons.document_scanner_rounded,
+            color: Colors.white,
+            size: 28,
+          ),
         ),
       ),
     );
