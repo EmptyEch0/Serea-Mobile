@@ -20,6 +20,7 @@ import '../../features/ai/presentation/study_book_preview_screen.dart';
 import '../../features/conversion/presentation/conversion_screen.dart';
 import '../../features/pdf_editor/presentation/pdf_editor_screen.dart';
 import '../../features/pdf_organizer/presentation/pdf_organizer_screen.dart';
+import '../../features/tools/presentation/tools_screen.dart';
 import '../../features/chat/presentation/doc_chat_screen.dart';
 import '../../features/ai/presentation/question_paper_generator_screen.dart';
 import '../../features/scanner/data/scan_session.dart';
@@ -44,6 +45,7 @@ abstract final class AppRoutes {
   static const String questionPaperGenerator = '/question-paper-generator';
   static const String studyBookPreview = '/study-book-preview/:id';
   static const String converter = '/converter';
+  static const String tools = '/tools';
   static const String pdfEditor = '/pdf-editor';
   static const String pdfOrganizer = '/pdf-organizer';
   static const String docChat = '/doc-chat/:id';
@@ -124,6 +126,12 @@ final appRouter = GoRouter(
           path: AppRoutes.questionPaperGenerator,
           pageBuilder: (context, state) => const NoTransitionPage(
             child: QuestionPaperGeneratorScreen(),
+          ),
+        ),
+        GoRoute(
+          path: AppRoutes.tools,
+          pageBuilder: (context, state) => const NoTransitionPage(
+            child: ToolsScreen(),
           ),
         ),
         GoRoute(

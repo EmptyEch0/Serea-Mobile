@@ -14,6 +14,7 @@ const _destinations = [
   _NavItem(icon: Icons.home_outlined, selectedIcon: Icons.home_rounded, label: 'Home', path: AppRoutes.home),
   _NavItem(icon: Icons.edit_note_outlined, selectedIcon: Icons.edit_note_rounded, label: 'PDF Editor', path: AppRoutes.pdfEditor),
   _NavItem(icon: Icons.transform_outlined, selectedIcon: Icons.transform_rounded, label: 'Converter', path: AppRoutes.converter),
+  _NavItem(icon: Icons.handyman_outlined, selectedIcon: Icons.handyman_rounded, label: 'Tools', path: AppRoutes.tools),
   _NavItem(icon: Icons.auto_awesome_outlined, selectedIcon: Icons.auto_awesome_rounded, label: 'AI Assistant', path: AppRoutes.aiDashboard),
   _NavItem(icon: Icons.access_time_outlined, selectedIcon: Icons.access_time_filled, label: 'Recent', path: AppRoutes.recent),
   _NavItem(icon: Icons.star_outline_rounded, selectedIcon: Icons.star_rounded, label: 'Favorites', path: AppRoutes.favorites),
