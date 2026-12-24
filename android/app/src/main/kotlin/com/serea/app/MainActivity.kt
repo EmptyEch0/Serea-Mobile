@@ -1,5 +1,5 @@
-package com.docfusion.docfusion_ai
+package com.serea.app
 
-import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.FlutterFragmentActivity
 
-class MainActivity : FlutterActivity()
+class MainActivity : FlutterFragmentActivity()
