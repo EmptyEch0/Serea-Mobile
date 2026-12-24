@@ -4,12 +4,16 @@
 /// and automatic OCR fallback for scanned PDFs. Integrates with OCRCacheService.
 import 'dart:io';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as p;
+import 'package:pdfrx/pdfrx.dart' as pdfrx;
 import 'package:syncfusion_flutter_pdf/pdf.dart';
 
 import '../models/extracted_document_layout.dart';
 import '../../features/cache/data/services/cache_services.dart';
 import '../../features/cache/data/cache_manager.dart';
+import '../../features/scanner/data/ml_kit_ocr.dart';
 
 final ocrServiceProvider = Provider<OcrService>((ref) {
   final cacheManager = ref.watch(cacheManagerProvider);
@@ -34,8 +38,9 @@ class OcrService {
       }
     }
 
-    final bytes = await file.readAsBytes();
-    final extractedText = await _performLocalOcr(bytes, file.path);
+    final extractedText = Platform.isAndroid
+        ? (await recognizeLines(file.path)).map((l) => l.text).join('\n')
+        : await _performLocalOcr(await file.readAsBytes(), file.path);
 
     if (documentHash != null && documentHash.isNotEmpty && extractedText.trim().isNotEmpty) {
       await _cacheService.putOcrText(documentHash, extractedText);
@@ -74,6 +79,7 @@ class OcrService {
 
   /// OCR Fallback for scanned PDFs that yield no Syncfusion text lines.
   Future<String> performPdfScannedOcr(File file) async {
+    if (Platform.isAndroid) return _ocrPdfPages(file);
     try {
       final bytes = await file.readAsBytes();
       final document = PdfDocument(inputBytes: bytes);
@@ -87,5 +93,35 @@ class OcrService {
     } catch (e) {
       return 'Scanned PDF Document\n\nFailed to extract OCR: $e';
     }
+  }
+
+  /// Renders each page at 2x and runs ML Kit on it. Returns '' when no page
+  /// has text, so the AI never sees a made-up sentence.
+  // ponytail: OCRs every page in one go; add progress/page cap if long
+  // scanned PDFs feel stuck.
+  Future<String> _ocrPdfPages(File file) async {
+    await pdfrx.pdfrxFlutterInitialize();
+    final doc = await pdfrx.PdfDocument.openFile(file.path);
+    final tmp = await Directory.systemTemp.createTemp('serea_ocr');
+    final pages = <String>[];
+    try {
+      for (final page in doc.pages) {
+        final w = page.width * 2, h = page.height * 2;
+        final rendered = await page.render(
+            width: w.toInt(), height: h.toInt(), fullWidth: w, fullHeight: h);
+        if (rendered == null) continue;
+        final image = await rendered.createImage();
+        rendered.dispose();
+        final png = await image.toByteData(format: ui.ImageByteFormat.png);
+        image.dispose();
+        final f = File(p.join(tmp.path, 'page_${page.pageNumber}.png'));
+        await f.writeAsBytes(png!.buffer.asUint8List());
+        pages.add((await recognizeLines(f.path)).map((l) => l.text).join('\n'));
+      }
+    } finally {
+      await doc.dispose();
+      await tmp.delete(recursive: true);
+    }
+    return pages.where((t) => t.trim().isNotEmpty).join('\n\n');
   }
 }
