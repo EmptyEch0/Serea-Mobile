@@ -11,6 +11,9 @@ import 'package:printing/printing.dart';
 
 import '../../../core/config/providers.dart';
 import '../../../core/models/document_entity.dart';
+import '../../../core/services/pdf_tools_service.dart';
+import '../../../core/theme/app_colors.dart';
+import '../../../core/utils/pdf_font.dart';
 import '../../../core/routing/app_router.dart';
 import '../../../core/utils/file_utils.dart';
 import '../../../shared/widgets/result_sheet.dart';
@@ -57,6 +60,7 @@ Future<T?> runTool<T>(
 /// Error text shown to the user. Encrypted-PDF failures from any library
 /// get one clear message.
 String toolErrorMessage(Object e) {
+  if (e is PdfPasswordException) return e.message;
   final text = e.toString().toLowerCase();
   if (text.contains('password') || text.contains('encrypt')) {
     return passwordProtectedMessage;
@@ -151,4 +155,143 @@ Future<void> printPdf(BuildContext context, WidgetRef ref) async {
   if (file == null) return;
   final bytes = await file.readAsBytes();
   await Printing.layoutPdf(onLayout: (_) => bytes, name: baseName(file));
+}
+
+/// Asks for a password; with [confirm], asks twice and requires a match.
+Future<String?> askPassword(BuildContext context, {required bool confirm}) {
+  final first = TextEditingController();
+  final second = TextEditingController();
+  String? error;
+  return showDialog<String>(
+    context: context,
+    builder: (d) => StatefulBuilder(
+      builder: (d, setState) => AlertDialog(
+        title: Text(confirm ? 'Set a password' : 'Enter the password'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: first,
+              obscureText: true,
+              autofocus: true,
+              decoration: const InputDecoration(labelText: 'Password'),
+            ),
+            if (confirm)
+              TextField(
+                controller: second,
+                obscureText: true,
+                decoration: const InputDecoration(labelText: 'Repeat password'),
+              ),
+            if (error != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  error!,
+                  style: const TextStyle(color: AppColors.error),
+                ),
+              ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(d),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (first.text.isEmpty) {
+                setState(() => error = 'Enter a password.');
+              } else if (confirm && first.text != second.text) {
+                setState(() => error = "Passwords don't match.");
+              } else {
+                Navigator.pop(d, first.text);
+              }
+            },
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+Future<void> txtToPdf(BuildContext context, WidgetRef ref) async {
+  final file = await pickOne(['txt']);
+  if (file == null || !context.mounted) return;
+  final bytes = await runTool(
+    context,
+    'Converting to PDF…',
+    () async => PdfToolsService().txtToPdf(
+      await file.readAsString(),
+      font: await loadUnicodeFont(),
+    ),
+  );
+  if (bytes != null && context.mounted) {
+    await saveOutput(context, ref, bytes, '${baseName(file)}.pdf');
+  }
+}
+
+Future<void> htmlToPdf(BuildContext context, WidgetRef ref) async {
+  final file = await pickOne(['html', 'htm']);
+  if (file == null || !context.mounted) return;
+  final bytes = await runTool(
+    context,
+    'Converting to PDF…',
+    () async => PdfToolsService().htmlToPdf(await file.readAsString()),
+  );
+  if (bytes != null && context.mounted) {
+    await saveOutput(context, ref, bytes, '${baseName(file)}.pdf');
+  }
+}
+
+Future<void> pdfToJpg(BuildContext context, WidgetRef ref) async {
+  final file = await pickOne(['pdf']);
+  if (file == null || !context.mounted) return;
+  final jpgs = await runTool(
+    context,
+    'Making images…',
+    () => PdfToolsService().pdfToJpgs(file.path),
+  );
+  if (jpgs == null || jpgs.isEmpty || !context.mounted) return;
+  final docs = await importOutputs(ref, {
+    for (var i = 0; i < jpgs.length; i++)
+      '${baseName(file)} page ${i + 1}.jpg': jpgs[i],
+  });
+  if (context.mounted) await showResultSheet(context, docs: docs);
+}
+
+Future<void> lockPdf(BuildContext context, WidgetRef ref) async {
+  final file = await pickOne(['pdf']);
+  if (file == null || !context.mounted) return;
+  final password = await askPassword(context, confirm: true);
+  if (password == null || !context.mounted) return;
+  final bytes = await runTool(
+    context,
+    'Locking…',
+    () async => PdfToolsService().lockPdf(await file.readAsBytes(), password),
+  );
+  if (bytes != null && context.mounted) {
+    await saveOutput(
+      context,
+      ref,
+      bytes,
+      '${baseName(file)} (locked).pdf',
+      allowOpen: false,
+    );
+  }
+}
+
+Future<void> unlockPdf(BuildContext context, WidgetRef ref) async {
+  final file = await pickOne(['pdf']);
+  if (file == null || !context.mounted) return;
+  final password = await askPassword(context, confirm: false);
+  if (password == null || !context.mounted) return;
+  final bytes = await runTool(
+    context,
+    'Unlocking…',
+    () async => PdfToolsService().unlockPdf(await file.readAsBytes(), password),
+  );
+  if (bytes != null && context.mounted) {
+    await saveOutput(context, ref, bytes, '${baseName(file)} (unlocked).pdf');
+  }
 }
