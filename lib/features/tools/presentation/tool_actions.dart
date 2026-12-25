@@ -11,6 +11,7 @@ import 'package:printing/printing.dart';
 
 import '../../../core/config/providers.dart';
 import '../../../core/models/document_entity.dart';
+import '../../../core/services/office_conversion_service.dart';
 import '../../../core/services/pdf_tools_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/pdf_font.dart';
@@ -299,5 +300,82 @@ Future<void> unlockPdf(BuildContext context, WidgetRef ref) async {
   );
   if (bytes != null && context.mounted) {
     await saveOutput(context, ref, bytes, '${baseName(file)} (unlocked).pdf');
+  }
+}
+
+Future<void> excelToPdf(BuildContext context, WidgetRef ref) async {
+  final file = await pickOne(['xlsx', 'xls']);
+  if (file == null || !context.mounted) return;
+  final bytes = await runTool(
+    context,
+    'Converting to PDF…',
+    () async => OfficeConversionService().excelToPdf(
+      await file.readAsBytes(),
+      font: await loadUnicodeFont(),
+    ),
+  );
+  if (bytes != null && context.mounted) {
+    await saveOutput(context, ref, bytes, '${baseName(file)}.pdf');
+  }
+}
+
+Future<void> pptToPdf(BuildContext context, WidgetRef ref) async {
+  final file = await pickOne(['pptx']);
+  if (file == null || !context.mounted) return;
+  final bytes = await runTool(
+    context,
+    'Converting to PDF…',
+    () async => OfficeConversionService().pptxToPdf(
+      await file.readAsBytes(),
+      font: await loadUnicodeFont(),
+    ),
+  );
+  if (bytes != null && context.mounted) {
+    await saveOutput(context, ref, bytes, '${baseName(file)}.pdf');
+  }
+}
+
+Future<void> pdfToExcel(BuildContext context, WidgetRef ref) async {
+  final file = await pickOne(['pdf']);
+  if (file == null || !context.mounted) return;
+  final bytes = await runTool(
+    context,
+    'Converting to Excel…',
+    () async => OfficeConversionService().pdfToExcel(await file.readAsBytes()),
+  );
+  if (bytes != null && context.mounted) {
+    await saveOutput(
+      context,
+      ref,
+      bytes,
+      '${baseName(file)}.xlsx',
+      allowOpen: false,
+    );
+  }
+}
+
+Future<void> pdfToPpt(BuildContext context, WidgetRef ref) async {
+  final file = await pickOne(['pdf']);
+  if (file == null || !context.mounted) return;
+  final bytes = await runTool(context, 'Converting to PowerPoint…', () async {
+    final jpgs = await PdfToolsService().pdfToJpgs(file.path);
+    if (jpgs.isEmpty) throw StateError('This PDF has no pages.');
+    final first = await decodeImageFromList(jpgs.first);
+    final pptx = OfficeConversionService().buildPptxFromImages(
+      jpgs,
+      widthPx: first.width,
+      heightPx: first.height,
+    );
+    first.dispose();
+    return pptx;
+  });
+  if (bytes != null && context.mounted) {
+    await saveOutput(
+      context,
+      ref,
+      bytes,
+      '${baseName(file)}.pptx',
+      allowOpen: false,
+    );
   }
 }

@@ -73,6 +73,20 @@ final List<ToolDef> allTools = [
     run: wordToPdf,
   ),
   ToolDef(
+    id: 'excel_to_pdf',
+    label: 'Excel to PDF',
+    icon: Icons.table_chart_rounded,
+    section: ToolSection.toPdf,
+    run: excelToPdf,
+  ),
+  ToolDef(
+    id: 'ppt_to_pdf',
+    label: 'PPT to PDF',
+    icon: Icons.slideshow_rounded,
+    section: ToolSection.toPdf,
+    run: pptToPdf,
+  ),
+  ToolDef(
     id: 'txt_to_pdf',
     label: 'TXT to PDF',
     icon: Icons.text_snippet_rounded,
@@ -95,11 +109,25 @@ final List<ToolDef> allTools = [
     run: pdfToWord,
   ),
   ToolDef(
+    id: 'pdf_to_excel',
+    label: 'PDF to Excel',
+    icon: Icons.grid_on_rounded,
+    section: ToolSection.fromPdf,
+    run: pdfToExcel,
+  ),
+  ToolDef(
     id: 'pdf_to_jpg',
     label: 'PDF to JPG',
     icon: Icons.photo_library_rounded,
     section: ToolSection.fromPdf,
     run: pdfToJpg,
+  ),
+  ToolDef(
+    id: 'pdf_to_ppt',
+    label: 'PDF to PPT',
+    icon: Icons.co_present_rounded,
+    section: ToolSection.fromPdf,
+    run: pdfToPpt,
   ),
   ToolDef(
     id: 'lock_pdf',
