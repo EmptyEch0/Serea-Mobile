@@ -33,4 +33,9 @@ void main() {
     expect(filterDocs(docs, FilesFilter.scans).map((d) => d.id), ['a']);
     expect(filterDocs(docs, FilesFilter.favorites).map((d) => d.id), ['b']);
   });
+
+  test('filterDocs myDocs', () {
+    final docs = [doc('a', tags: ['mydocs', 'mydocs:id']), doc('b', tags: ['scan'])];
+    expect(filterDocs(docs, FilesFilter.myDocs).map((d) => d.id), ['a']);
+  });
 }

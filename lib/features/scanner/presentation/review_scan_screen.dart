@@ -15,6 +15,7 @@ import '../../../core/utils/file_utils.dart';
 import '../../../core/utils/pdf_font.dart';
 import '../../../shared/widgets/result_sheet.dart';
 import '../../home/providers/home_providers.dart';
+import '../../mydocs/my_docs.dart';
 import '../data/ml_kit_ocr.dart';
 import '../data/scan_session.dart';
 import '../data/searchable_pdf_builder.dart';
@@ -23,9 +24,12 @@ import 'start_scan.dart';
 enum ScanSaveFormat { pdf, jpg, both }
 
 class ReviewScanScreen extends ConsumerStatefulWidget {
-  const ReviewScanScreen({super.key, required this.session});
+  const ReviewScanScreen({super.key, required this.session, this.myDocsCategory});
 
   final ScanSession session;
+
+  /// When set, saved documents also go into this My Docs category.
+  final MyDocsCategory? myDocsCategory;
 
   @override
   ConsumerState<ReviewScanScreen> createState() => _ReviewScanScreenState();
@@ -71,11 +75,11 @@ class _ReviewScanScreenState extends ConsumerState<ReviewScanScreen> {
   Future<DocumentEntity> _import(File file) async {
     final ops = ref.read(documentOperationsProvider.notifier);
     final doc = await ops.importDocument(file);
-    if (!doc.tags.contains('scan')) {
-      await ref
-          .read(documentRepositoryProvider)
-          .update(doc.copyWith(tags: [...doc.tags, 'scan']));
+    var tags = doc.tags.contains('scan') ? doc.tags : [...doc.tags, 'scan'];
+    if (widget.myDocsCategory != null) {
+      tags = withMyDocsTags(tags, widget.myDocsCategory!);
     }
+    await ref.read(documentRepositoryProvider).update(doc.copyWith(tags: tags));
     ref.invalidate(allDocumentsProvider);
     return doc;
   }

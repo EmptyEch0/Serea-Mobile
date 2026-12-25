@@ -26,6 +26,8 @@ import 'package:serea/features/chat/presentation/doc_chat_screen.dart';
 import 'package:serea/features/conversion/presentation/conversion_screen.dart';
 import 'package:serea/features/favorites/presentation/favorites_screen.dart';
 import 'package:serea/features/home/presentation/home_screen.dart';
+import 'package:serea/features/mydocs/my_docs.dart';
+import 'package:serea/features/mydocs/presentation/my_docs_category_screen.dart';
 import 'package:serea/features/pdf_editor/presentation/pdf_editor_screen.dart';
 import 'package:serea/features/pdf_organizer/presentation/pdf_organizer_screen.dart';
 import 'package:serea/features/rag/domain/chunk_entity.dart';
@@ -55,6 +57,7 @@ final screens = <String, Widget>{
   'Model setup': const ModelSetupScreen(),
   'Doc chat': const DocChatScreen(documentId: 'new'),
   'Create QR': const CreateQrScreen(),
+  'My Docs category': const MyDocsCategoryScreen(category: MyDocsCategory.education),
 };
 
 bool isOverflow(FlutterErrorDetails d) =>

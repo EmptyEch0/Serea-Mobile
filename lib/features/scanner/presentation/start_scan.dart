@@ -11,6 +11,7 @@ import 'package:google_mlkit_document_scanner/google_mlkit_document_scanner.dart
 import '../../../core/config/providers.dart';
 import '../../../core/routing/app_router.dart';
 import '../../ai/data/llama_cpp_service.dart';
+import '../../mydocs/my_docs.dart';
 import '../data/scan_session.dart';
 
 const kScanPageLimit = 50;
@@ -23,8 +24,9 @@ void _snack(BuildContext context, String text) {
 
 /// Opens Google's document scanner, then the Review screen. With
 /// [appendTo], adds the new pages to that session and returns instead.
+/// With [myDocsCategory], the saved scan goes into that My Docs category.
 Future<void> startScan(BuildContext context, WidgetRef ref,
-    {ScanSession? appendTo}) async {
+    {ScanSession? appendTo, MyDocsCategory? myDocsCategory}) async {
   if (!Platform.isAndroid) {
     _snack(context, 'Scanning works in the phone app.');
     return;
@@ -95,7 +97,8 @@ Future<void> startScan(BuildContext context, WidgetRef ref,
   final session = appendTo ?? await ScanSession.create(root);
   await session.addPages(images);
   if (appendTo == null && context.mounted) {
-    context.push(AppRoutes.reviewScan, extra: session);
+    context.push(AppRoutes.reviewScan,
+        extra: myDocsCategory == null ? session : (session, myDocsCategory));
   }
 }
 

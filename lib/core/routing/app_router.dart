@@ -24,6 +24,8 @@ import '../../features/tools/presentation/qr_screens.dart';
 import '../../features/tools/presentation/tools_screen.dart';
 import '../../features/chat/presentation/doc_chat_screen.dart';
 import '../../features/ai/presentation/question_paper_generator_screen.dart';
+import '../../features/mydocs/my_docs.dart';
+import '../../features/mydocs/presentation/my_docs_category_screen.dart';
 import '../../features/scanner/data/scan_session.dart';
 import '../../features/scanner/presentation/review_scan_screen.dart';
 import '../../shared/widgets/adaptive_scaffold.dart';
@@ -52,6 +54,7 @@ abstract final class AppRoutes {
   static const String docChat = '/doc-chat/:id';
   static const String reviewScan = '/review-scan';
   static const String qrScan = '/qr-scan';
+  static const String myDocsCategory = '/my-docs/:category';
   static const String createQr = '/create-qr';
 
   static String previewPath(String id) => '/preview/$id';
@@ -62,6 +65,7 @@ abstract final class AppRoutes {
   static String docChatPath(String id, {String? prompt}) => prompt == null
       ? '/doc-chat/$id'
       : '/doc-chat/$id?q=${Uri.encodeQueryComponent(prompt)}';
+  static String myDocsCategoryPath(MyDocsCategory c) => '/my-docs/${c.name}';
   static String questionPaperFor(String docId) =>
       '$questionPaperGenerator?doc=$docId';
 }
@@ -280,8 +284,22 @@ final appRouter = GoRouter(
     GoRoute(
       path: AppRoutes.reviewScan,
       parentNavigatorKey: rootNavigatorKey,
-      builder: (context, state) =>
-          ReviewScanScreen(session: state.extra! as ScanSession),
+      builder: (context, state) {
+        // extra is a ScanSession, or (ScanSession, MyDocsCategory?) for My Docs.
+        final extra = state.extra;
+        final (session, category) = extra is (ScanSession, MyDocsCategory?)
+            ? extra
+            : (extra! as ScanSession, null);
+        return ReviewScanScreen(session: session, myDocsCategory: category);
+      },
+    ),
+    GoRoute(
+      path: AppRoutes.myDocsCategory,
+      parentNavigatorKey: rootNavigatorKey,
+      builder: (context, state) => MyDocsCategoryScreen(
+        category: MyDocsCategory.values
+            .byName(state.pathParameters['category']!),
+      ),
     ),
     GoRoute(
       path: AppRoutes.qrScan,

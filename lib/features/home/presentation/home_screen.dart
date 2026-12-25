@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:file_picker/file_picker.dart';
 
+import '../../mydocs/presentation/my_docs_section.dart';
 import '../../scanner/presentation/start_scan.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/routing/app_router.dart';
@@ -102,6 +103,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     if (searchQuery.isNotEmpty) ...[
                       _buildSearchResults(context, searchResults),
                     ] else ...[
+                      // My Docs (personal documents)
+                      const MyDocsSection(),
+                      const SizedBox(height: 28),
+
                       // Quick Actions
                       QuickActionsGrid(
                         onUpload: _pickAndUpload,

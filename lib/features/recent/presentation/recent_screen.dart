@@ -19,11 +19,12 @@ import '../../../shared/widgets/empty_state.dart';
 import '../../../shared/widgets/rename_dialog.dart';
 import '../../../shared/widgets/animated_dialog.dart';
 import '../../home/providers/home_providers.dart';
+import '../../mydocs/my_docs.dart';
 
 /// View mode: grid or list.
 final recentViewModeProvider = StateProvider<bool>((ref) => true); // true=grid
 
-enum FilesFilter { all, scans, favorites }
+enum FilesFilter { all, scans, favorites, myDocs }
 
 final filesFilterProvider = StateProvider<FilesFilter>(
   (ref) => FilesFilter.all,
@@ -35,6 +36,7 @@ List<DocumentEntity> filterDocs(List<DocumentEntity> docs, FilesFilter f) =>
       FilesFilter.all => docs,
       FilesFilter.scans => docs.where((d) => d.tags.contains('scan')).toList(),
       FilesFilter.favorites => docs.where((d) => d.isFavorite).toList(),
+      FilesFilter.myDocs => docs.where((d) => d.tags.contains(myDocsTag)).toList(),
     };
 
 class RecentScreen extends ConsumerWidget {
@@ -125,6 +127,7 @@ class RecentScreen extends ConsumerWidget {
                       (FilesFilter.all, 'All'),
                       (FilesFilter.scans, 'Scans'),
                       (FilesFilter.favorites, 'Favorites'),
+                    (FilesFilter.myDocs, 'My Docs'),
                     ])
                       ChoiceChip(
                         label: Text(label),
