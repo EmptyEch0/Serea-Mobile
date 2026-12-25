@@ -165,7 +165,9 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
                                 Text(
                                   _isDragging
                                       ? 'Drop files here'
-                                      : 'Drag & drop files here',
+                                      : isDesktopLayout(context)
+                                          ? 'Drag & drop files here'
+                                          : 'Tap to choose files',
                                   style: Theme.of(context)
                                       .textTheme
                                       .titleSmall
@@ -178,7 +180,9 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
                                 ),
                                 const SizedBox(height: 6),
                                 Text(
-                                  'or tap to browse • PDF, DOCX, TXT, RTF, ODT',
+                                  isDesktopLayout(context)
+                                      ? 'or tap to browse • PDF, DOCX, TXT, RTF, ODT'
+                                      : 'PDF, DOCX, TXT, RTF, ODT',
                                   style: Theme.of(context)
                                       .textTheme
                                       .bodySmall

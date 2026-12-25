@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/models/extracted_document_layout.dart';
+import '../../../core/utils/responsive_utils.dart';
 import 'providers/pdf_editor_controller.dart';
 
 class PdfEditorScreen extends ConsumerStatefulWidget {
@@ -41,6 +42,7 @@ class _PdfEditorScreenState extends ConsumerState<PdfEditorScreen> {
     final theme = Theme.of(context);
     final editorState = ref.watch(pdfEditorProvider);
     final editorNotifier = ref.read(pdfEditorProvider.notifier);
+    final phone = !isDesktopLayout(context);
 
     return Scaffold(
       backgroundColor: const Color(0xFFF0F2F5),
@@ -49,6 +51,7 @@ class _PdfEditorScreenState extends ConsumerState<PdfEditorScreen> {
         elevation: 1,
         title: Row(
           children: [
+            if (!phone) ...[
             Container(
               padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(
@@ -62,6 +65,7 @@ class _PdfEditorScreenState extends ConsumerState<PdfEditorScreen> {
               ),
             ),
             const SizedBox(width: 12),
+            ],
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -77,6 +81,8 @@ class _PdfEditorScreenState extends ConsumerState<PdfEditorScreen> {
                   ),
                   Text(
                     'Interactive PDF & Document Editor',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.bodySmall?.copyWith(
                       fontSize: 11,
                       color: AppColors.textTertiary,
@@ -88,7 +94,14 @@ class _PdfEditorScreenState extends ConsumerState<PdfEditorScreen> {
           ],
         ),
         actions: [
-          // Upload PDF Button
+          // Upload PDF Button (icon only on a phone, where the bar is narrow)
+          if (phone)
+            IconButton(
+              tooltip: 'Upload PDF',
+              icon: const Icon(Icons.upload_file_rounded, color: AppColors.accent),
+              onPressed: () => editorNotifier.pickAndLoadPdf(),
+            )
+          else
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 8),
             child: ElevatedButton.icon(
@@ -111,7 +124,7 @@ class _PdfEditorScreenState extends ConsumerState<PdfEditorScreen> {
               },
             ),
           ),
-          const SizedBox(width: 8),
+          if (!phone) const SizedBox(width: 8),
 
           // Page Remover Tool Button
           IconButton(
@@ -137,7 +150,9 @@ class _PdfEditorScreenState extends ConsumerState<PdfEditorScreen> {
           // Save Menu
           PopupMenuButton<String>(
             tooltip: 'Save / Download Document',
-            icon: Container(
+            icon: phone
+                ? const Icon(Icons.download_rounded, color: AppColors.accent)
+                : Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
               decoration: BoxDecoration(
                 color: AppColors.surface,
@@ -220,6 +235,8 @@ class _PdfEditorScreenState extends ConsumerState<PdfEditorScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 // 1. Google Docs Style Paper Canvas
+                // (on a phone the AI chat takes the whole width while open)
+                if (!(phone && editorState.isChatOpen))
                 Expanded(
                   child: SingleChildScrollView(
                     controller: _canvasScrollController,
@@ -364,7 +381,11 @@ class _PdfEditorScreenState extends ConsumerState<PdfEditorScreen> {
 
                 // 2. Integrated AI Assistant Chat Sidebar
                 if (editorState.isChatOpen)
-                  _buildAiChatSidebar(theme, editorState, editorNotifier),
+                  phone
+                      ? Expanded(
+                          child: _buildAiChatSidebar(
+                              theme, editorState, editorNotifier))
+                      : _buildAiChatSidebar(theme, editorState, editorNotifier),
               ],
             ),
           ),

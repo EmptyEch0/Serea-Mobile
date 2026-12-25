@@ -12,6 +12,7 @@ import 'package:printing/printing.dart';
 import 'package:serea/core/utils/docx_to_text_util.dart';
 
 import '../../../core/theme/app_colors.dart';
+import '../../../core/utils/responsive_utils.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/models/document_entity.dart';
 import '../../../core/utils/file_utils.dart';
@@ -90,6 +91,7 @@ class _PreviewScreenState extends ConsumerState<PreviewScreen> {
   }
 
   Widget _buildPreview(BuildContext context, DocumentEntity doc) {
+    final phone = !isDesktopLayout(context);
     return Scaffold(
       appBar: _isFullscreen
           ? null
@@ -189,6 +191,8 @@ class _PreviewScreenState extends ConsumerState<PreviewScreen> {
             )
           : Row(
               children: [
+                // On a phone the AI sidebar takes the whole width while open.
+                if (!(phone && _showSidebar))
                 Expanded(
                   child: _showInfo
                       ? _buildInfoPanel(context, doc)
@@ -198,8 +202,10 @@ class _PreviewScreenState extends ConsumerState<PreviewScreen> {
                         ),
                 ),
                 if (_showSidebar) ...[
-                  const VerticalDivider(width: 1, thickness: 1),
-                  _buildSidebar(context, doc),
+                  if (!phone) const VerticalDivider(width: 1, thickness: 1),
+                  phone
+                      ? Expanded(child: _buildSidebar(context, doc))
+                      : _buildSidebar(context, doc),
                 ],
               ],
             ),

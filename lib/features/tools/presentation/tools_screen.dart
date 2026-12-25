@@ -55,7 +55,7 @@ class ToolsScreen extends ConsumerWidget {
                     crossAxisCount: columns,
                     mainAxisSpacing: 12,
                     crossAxisSpacing: 12,
-                    childAspectRatio: 1.05,
+                    childAspectRatio: 0.9,
                     children: [
                       for (final t in tools.where((t) => t.section == section))
                         _ToolCard(tool: t, onTap: () => t.run(context, ref)),

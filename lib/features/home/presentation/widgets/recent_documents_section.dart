@@ -32,14 +32,11 @@ class RecentDocumentsSection extends ConsumerWidget {
           error: (_, __) => const SizedBox.shrink(),
           data: (docs) {
             if (docs.isEmpty) {
-              return const SizedBox(
-                height: 160,
-                child: Center(
-                  child: EmptyState(
-                    icon: Icons.description_outlined,
-                    title: 'No documents yet',
-                    subtitle: 'Upload your first document to get started',
-                  ),
+              return const Center(
+                child: EmptyState(
+                  icon: Icons.description_outlined,
+                  title: 'No documents yet',
+                  subtitle: 'Upload your first document to get started',
                 ),
               );
             }
