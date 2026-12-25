@@ -10,6 +10,7 @@ import 'core/config/providers.dart';
 import 'core/routing/app_router.dart';
 import 'core/constants/app_constants.dart';
 import 'core/services/hive_service.dart';
+import 'features/lock/app_lock.dart';
 import 'features/share/share_intake.dart';
 
 Future<void> main() async {
@@ -56,6 +57,7 @@ class _SereaAppState extends ConsumerState<SereaApp> {
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
       routerConfig: appRouter,
+      builder: (context, child) => AppLockGate(child: child!),
     );
   }
 }

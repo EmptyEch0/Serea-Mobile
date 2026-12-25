@@ -1,5 +1,8 @@
 /// Settings screen — language, storage, theme, about, privacy.
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:hive_ce_flutter/hive_flutter.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:go_router/go_router.dart';
@@ -10,6 +13,7 @@ import '../../../core/config/providers.dart';
 import '../../../core/routing/app_router.dart';
 import '../../../core/utils/file_utils.dart';
 import '../../../core/utils/responsive_utils.dart';
+import '../../lock/app_lock.dart';
 
 /// Settings state providers.
 final storageUsageProvider = FutureProvider<int>((ref) async {
@@ -98,6 +102,38 @@ class SettingsScreen extends ConsumerWidget {
             ),
 
             const SizedBox(height: 28),
+
+            // ── Privacy (phone only) ───────────────────────────
+            if (Platform.isAndroid) ...[
+              _SectionTitle(title: 'Privacy'),
+              const SizedBox(height: 12),
+              _SettingsCard(
+                children: [
+                  ValueListenableBuilder(
+                    valueListenable: ref
+                        .read(hiveServiceProvider)
+                        .settingsBox
+                        .listenable(keys: [appLockKey]),
+                    builder: (context, box, _) => _SettingsRow(
+                      icon: Icons.fingerprint,
+                      title: 'Fingerprint lock',
+                      subtitle: 'Ask for fingerprint when opening Serea',
+                      trailing: Switch(
+                        value: box.get(appLockKey, defaultValue: false) == true,
+                        onChanged: (on) async {
+                          // Confirm it works before turning it on, so you
+                          // can't lock yourself out.
+                          if (!on || await authenticateOwner()) {
+                            await box.put(appLockKey, on);
+                          }
+                        },
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 28),
+            ],
 
             // ── Appearance Section ─────────────────────────────
             _SectionTitle(title: 'Appearance'),
