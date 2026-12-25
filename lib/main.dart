@@ -10,6 +10,7 @@ import 'core/config/providers.dart';
 import 'core/routing/app_router.dart';
 import 'core/constants/app_constants.dart';
 import 'core/services/hive_service.dart';
+import 'features/share/share_intake.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -29,12 +30,28 @@ Future<void> main() async {
   );
 }
 
-class SereaApp extends StatelessWidget {
+class SereaApp extends ConsumerStatefulWidget {
   const SereaApp({super.key});
+
+  @override
+  ConsumerState<SereaApp> createState() => _SereaAppState();
+}
+
+class _SereaAppState extends ConsumerState<SereaApp> {
+  final _messenger = GlobalKey<ScaffoldMessengerState>();
+
+  @override
+  void initState() {
+    super.initState();
+    // After the first frame, so the router can take the pushed route.
+    WidgetsBinding.instance
+        .addPostFrameCallback((_) => startShareIntake(ref, _messenger));
+  }
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp.router(
+      scaffoldMessengerKey: _messenger,
       title: AppConstants.appName,
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
