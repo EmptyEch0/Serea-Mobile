@@ -9,6 +9,7 @@ import 'package:share_plus/share_plus.dart';
 import '../../core/models/document_entity.dart';
 import '../../core/routing/app_router.dart';
 import '../../core/theme/app_colors.dart';
+import 'ai_quick_prompts.dart';
 
 const _openable = {
   '.pdf', '.txt', '.rtf', '.docx', '.doc', '.odt', '.jpg', '.jpeg', '.png',
@@ -66,6 +67,11 @@ Future<void> showResultSheet(
                 child: Text(warning,
                     style: const TextStyle(color: AppColors.textPrimary)),
               ),
+            ],
+            if (canOpen) ...[
+              const SizedBox(height: 12),
+              AiQuickPrompts(
+                  documentId: first.id, onTap: () => Navigator.pop(sheet)),
             ],
             const SizedBox(height: 16),
             Wrap(spacing: 8, runSpacing: 8, children: [

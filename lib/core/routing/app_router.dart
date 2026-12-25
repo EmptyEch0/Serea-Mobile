@@ -59,7 +59,11 @@ abstract final class AppRoutes {
   static String studyModePath(String id) => '/study-mode/$id';
   static String meetingAssistantPath(String id) => '/meeting-assistant/$id';
   static String studyBookPreviewPath(String id) => '/study-book-preview/$id';
-  static String docChatPath(String id) => '/doc-chat/$id';
+  static String docChatPath(String id, {String? prompt}) => prompt == null
+      ? '/doc-chat/$id'
+      : '/doc-chat/$id?q=${Uri.encodeQueryComponent(prompt)}';
+  static String questionPaperFor(String docId) =>
+      '$questionPaperGenerator?doc=$docId';
 }
 
 /// Public so sheets can be shown from a context that outlives the screen
@@ -127,8 +131,10 @@ final appRouter = GoRouter(
         ),
         GoRoute(
           path: AppRoutes.questionPaperGenerator,
-          pageBuilder: (context, state) => const NoTransitionPage(
-            child: QuestionPaperGeneratorScreen(),
+          pageBuilder: (context, state) => NoTransitionPage(
+            child: QuestionPaperGeneratorScreen(
+              initialDocumentId: state.uri.queryParameters['doc'],
+            ),
           ),
         ),
         GoRoute(
@@ -300,7 +306,10 @@ final appRouter = GoRouter(
       pageBuilder: (context, state) {
         final docId = state.pathParameters['id']!;
         return CustomTransitionPage(
-          child: DocChatScreen(documentId: docId),
+          child: DocChatScreen(
+            documentId: docId,
+            initialPrompt: state.uri.queryParameters['q'],
+          ),
           transitionsBuilder: (context, animation, secondaryAnimation, child) {
             return FadeTransition(
               opacity: CurvedAnimation(

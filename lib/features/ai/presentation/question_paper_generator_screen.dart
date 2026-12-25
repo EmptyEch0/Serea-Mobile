@@ -12,7 +12,10 @@ import '../data/services/question_paper_pdf_exporter.dart';
 import '../data/services/question_paper_docx_exporter.dart';
 
 class QuestionPaperGeneratorScreen extends ConsumerStatefulWidget {
-  const QuestionPaperGeneratorScreen({super.key});
+  const QuestionPaperGeneratorScreen({super.key, this.initialDocumentId});
+
+  /// A library document to use as the syllabus right away ("Make questions").
+  final String? initialDocumentId;
 
   @override
   ConsumerState<QuestionPaperGeneratorScreen> createState() =>
@@ -47,6 +50,11 @@ class _QuestionPaperGeneratorScreenState
         isUser: false,
       ),
     );
+    final id = widget.initialDocumentId;
+    if (id != null) {
+      WidgetsBinding.instance
+          .addPostFrameCallback((_) => _loadDocumentAsSyllabus(id));
+    }
   }
 
   @override
@@ -68,7 +76,27 @@ class _QuestionPaperGeneratorScreenState
       final filePath = result.files.single.path!;
       final fileName = result.files.single.name;
       final fileExtension = result.files.single.extension ?? fileName.split('.').last;
+      await _loadSyllabus(filePath, fileExtension, fileName);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Failed to read syllabus file: $e'),
+          backgroundColor: AppColors.error,
+        ),
+      );
+    }
+  }
 
+  Future<void> _loadDocumentAsSyllabus(String id) async {
+    final doc = await ref.read(documentRepositoryProvider).getById(id);
+    if (doc == null || !mounted) return;
+    await _loadSyllabus(doc.path, doc.extension, '${doc.name}${doc.extension}');
+  }
+
+  Future<void> _loadSyllabus(
+      String filePath, String fileExtension, String fileName) async {
+    try {
       setState(() {
         _isExtractingSyllabus = true;
         _syllabusFileName = fileName;

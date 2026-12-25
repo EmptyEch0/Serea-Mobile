@@ -20,9 +20,12 @@ import '../../../core/models/extracted_document_layout.dart';
 import '../domain/chat_message.dart';
 
 class DocChatScreen extends ConsumerStatefulWidget {
-  const DocChatScreen({super.key, required this.documentId});
+  const DocChatScreen({super.key, required this.documentId, this.initialPrompt});
 
   final String documentId;
+
+  /// Sent automatically once the document has loaded (one-tap AI prompts).
+  final String? initialPrompt;
 
   @override
   ConsumerState<DocChatScreen> createState() => _DocChatScreenState();
@@ -100,6 +103,10 @@ class _DocChatScreenState extends ConsumerState<DocChatScreen> {
       _addSystemMessage('Error loading document: $e');
     } finally {
       setState(() => _isExtracting = false);
+    }
+    if (widget.initialPrompt != null && _documentText.isNotEmpty && mounted) {
+      _textController.text = widget.initialPrompt!;
+      await _sendMessage();
     }
   }
 

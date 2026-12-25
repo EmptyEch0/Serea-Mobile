@@ -13,6 +13,7 @@ import 'package:serea/core/utils/docx_to_text_util.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/responsive_utils.dart';
+import '../../../shared/widgets/ai_quick_prompts.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/models/document_entity.dart';
 import '../../../core/utils/file_utils.dart';
@@ -117,6 +118,13 @@ class _PreviewScreenState extends ConsumerState<PreviewScreen> {
                         ),
                   ),
                 ],
+              ),
+              bottom: PreferredSize(
+                preferredSize: const Size.fromHeight(48),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: AiQuickPrompts(documentId: doc.id),
+                ),
               ),
               actions: [
                 // AI Reading Companion Toggle
