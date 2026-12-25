@@ -19,6 +19,7 @@ import '../../../shared/widgets/empty_state.dart';
 import '../../../shared/widgets/rename_dialog.dart';
 import '../../../shared/widgets/animated_dialog.dart';
 import '../../home/providers/home_providers.dart';
+import '../../device_files/presentation/device_files_view.dart';
 import '../../mydocs/my_docs.dart';
 
 /// View mode: grid or list.
@@ -29,6 +30,9 @@ enum FilesFilter { all, scans, favorites, myDocs }
 final filesFilterProvider = StateProvider<FilesFilter>(
   (ref) => FilesFilter.all,
 );
+
+/// Files tab segment: Serea's library (false) or the phone's storage (true).
+final filesOnPhoneProvider = StateProvider<bool>((ref) => false);
 
 /// Keeps input order.
 List<DocumentEntity> filterDocs(List<DocumentEntity> docs, FilesFilter f) =>
@@ -47,11 +51,30 @@ class RecentScreen extends ConsumerWidget {
     final docsAsync = ref.watch(allDocumentsProvider);
     final isGrid = ref.watch(recentViewModeProvider);
     final filter = ref.watch(filesFilterProvider);
+    final onPhone = ref.watch(filesOnPhoneProvider);
     final padding = getPagePadding(context);
 
     return Scaffold(
       body: SafeArea(
-        child: CustomScrollView(
+        child: Column(children: [
+          // Phone: documents already on the device, besides Serea's library.
+          if (Platform.isAndroid)
+            Padding(
+              padding: EdgeInsets.fromLTRB(padding, 12, padding, 0),
+              child: SegmentedButton<bool>(
+                segments: const [
+                  ButtonSegment(value: false, label: Text('In Serea')),
+                  ButtonSegment(value: true, label: Text('On this phone')),
+                ],
+                selected: {onPhone},
+                onSelectionChanged: (s) =>
+                    ref.read(filesOnPhoneProvider.notifier).state = s.first,
+              ),
+            ),
+          Expanded(
+            child: onPhone
+                ? const DeviceFilesView()
+                : CustomScrollView(
           slivers: [
             // ── Header ─────────────────────────────────────────
             SliverPadding(
@@ -210,6 +233,8 @@ class RecentScreen extends ConsumerWidget {
             const SliverToBoxAdapter(child: SizedBox(height: 100)),
           ],
         ),
+          ),
+        ]),
       ),
     );
   }
