@@ -93,4 +93,15 @@ flutter:
     - assets/icon/
     - assets/fonts/
 
-
+# Keep the phone app small: it only runs GGUF models, on the CPU
+# (gpuLayers: 0), so leave out the LiteRT engine and the Vulkan GPU module.
+hooks:
+  user_defines:
+    llamadart:
+      llamadart_native_runtimes:
+        platforms:
+          android-arm64: [llama_cpp]
+      llamadart_native_backends:
+        platforms:
+          android-arm64:
+            backends: [cpu]
