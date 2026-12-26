@@ -165,6 +165,13 @@ final List<ToolDef> allTools = [
     run: organizePdf,
   ),
   ToolDef(
+    id: 'compress',
+    label: 'Compress',
+    icon: Icons.compress_rounded,
+    section: ToolSection.secure,
+    run: compressFiles,
+  ),
+  ToolDef(
     id: 'print_pdf',
     label: 'Print PDF',
     icon: Icons.print_rounded,

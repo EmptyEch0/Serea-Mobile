@@ -1,4 +1,5 @@
 /// Small PDF tools: lock, unlock, TXT/HTML to PDF, PDF to JPG.
+import 'dart:isolate';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -17,6 +18,20 @@ class PdfPasswordException implements Exception {
   @override
   String toString() => message;
 }
+
+typedef PageJpg = ({Uint8List bytes, int width, int height});
+
+/// Off the main thread, so the progress spinner keeps moving.
+Future<Uint8List> _encodeJpg(
+        ByteBuffer rgba, int width, int height, int quality) =>
+    Isolate.run(() => img.encodeJpg(
+        img.Image.fromBytes(
+            width: width,
+            height: height,
+            bytes: rgba,
+            numChannels: 4,
+            order: img.ChannelOrder.rgba),
+        quality: quality));
 
 class PdfToolsService {
   Future<Uint8List> lockPdf(Uint8List pdf, String password) async {
@@ -64,11 +79,15 @@ class PdfToolsService {
   Future<Uint8List> htmlToPdf(String html) =>
       Printing.convertHtml(format: PdfPageFormat.a4, html: html);
 
-  /// One JPG per page, rendered at [scale]x.
-  Future<List<Uint8List>> pdfToJpgs(String pdfPath, {double scale = 2}) async {
+  /// One JPG per page, rendered at 2x.
+  Future<List<Uint8List>> pdfToJpgs(String pdfPath) async =>
+      [await for (final jpg in pageJpgs(pdfPath)) jpg.bytes];
+
+  /// Renders pages one at a time, so a caller can stop early.
+  Stream<PageJpg> pageJpgs(String pdfPath,
+      {double scale = 2, int quality = 90}) async* {
     await pdfrx.pdfrxFlutterInitialize();
     final doc = await pdfrx.PdfDocument.openFile(pdfPath);
-    final jpgs = <Uint8List>[];
     try {
       for (final page in doc.pages) {
         final w = page.width * scale, h = page.height * scale;
@@ -82,20 +101,17 @@ class PdfToolsService {
         final image = await rendered.createImage();
         rendered.dispose();
         final rgba = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
-        jpgs.add(img.encodeJpg(
-            img.Image.fromBytes(
-                width: image.width,
-                height: image.height,
-                bytes: rgba!.buffer,
-                numChannels: 4,
-                order: img.ChannelOrder.rgba),
-            quality: 90));
+        final width = image.width, height = image.height;
         image.dispose();
+        yield (
+          bytes: await _encodeJpg(rgba!.buffer, width, height, quality),
+          width: width,
+          height: height,
+        );
       }
     } finally {
       await doc.dispose();
     }
-    return jpgs;
   }
 
   Future<Uint8List> _save(PdfDocument doc) async {

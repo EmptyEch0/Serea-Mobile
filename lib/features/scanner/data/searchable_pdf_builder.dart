@@ -21,12 +21,16 @@ class ScanPage {
     required this.imageBytes,
     required this.widthPx,
     required this.heightPx,
+    this.widthPt = kScanPageWidthPt,
     this.lines = const [],
   });
 
   final Uint8List imageBytes;
   final int widthPx;
   final int heightPx;
+
+  /// Page width in the PDF; the height follows the image's shape.
+  final double widthPt;
   final List<OcrLine> lines;
 }
 
@@ -36,10 +40,10 @@ Future<Uint8List> buildSearchablePdf(List<ScanPage> pages,
     {required pw.Font font}) {
   final doc = pw.Document();
   for (final page in pages) {
-    final s = kScanPageWidthPt / page.widthPx;
+    final s = page.widthPt / page.widthPx;
     doc.addPage(pw.Page(
       pageFormat:
-          PdfPageFormat(kScanPageWidthPt, page.heightPx * s, marginAll: 0),
+          PdfPageFormat(page.widthPt, page.heightPx * s, marginAll: 0),
       build: (_) => pw.Stack(children: [
         pw.Positioned.fill(
           child: pw.Image(pw.MemoryImage(page.imageBytes), fit: pw.BoxFit.fill),

@@ -20,6 +20,7 @@ const _openable = {
 Future<void> showResultSheet(
   BuildContext context, {
   required List<DocumentEntity> docs,
+  String? note,
   String? warning,
   bool allowOpen = true,
 }) {
@@ -55,6 +56,10 @@ Future<void> showResultSheet(
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(color: AppColors.textSecondary),
             ),
+            if (note != null) ...[
+              const SizedBox(height: 8),
+              Text(note, style: const TextStyle(color: AppColors.textPrimary)),
+            ],
             if (warning != null) ...[
               const SizedBox(height: 12),
               Container(

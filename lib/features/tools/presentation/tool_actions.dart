@@ -11,6 +11,7 @@ import 'package:printing/printing.dart';
 
 import '../../../core/config/providers.dart';
 import '../../../core/models/document_entity.dart';
+import '../../../core/services/compress_service.dart';
 import '../../../core/services/office_conversion_service.dart';
 import '../../../core/services/pdf_tools_service.dart';
 import '../../../core/theme/app_colors.dart';
@@ -301,6 +302,103 @@ Future<void> unlockPdf(BuildContext context, WidgetRef ref) async {
   if (bytes != null && context.mounted) {
     await saveOutput(context, ref, bytes, '${baseName(file)} (unlocked).pdf');
   }
+}
+
+/// Asks how small the files must be. Returns the limit in bytes.
+Future<int?> askSizeLimit(BuildContext context) => showDialog<int>(
+  context: context,
+  builder: (d) => SimpleDialog(
+    title: const Text('Make each file smaller than'),
+    children: [
+      for (final kb in const [50, 100, 200, 500, 1000, 2000])
+        SimpleDialogOption(
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+          // 1 KB = 1000 bytes, so the file passes whichever way a site counts.
+          onPressed: () => Navigator.pop(d, kb * 1000),
+          child: Text(kb < 1000 ? '$kb KB' : '${kb ~/ 1000} MB'),
+        ),
+    ],
+  ),
+);
+
+const _officeExtensions = ['docx', 'xlsx', 'pptx'];
+
+Future<void> compressFiles(BuildContext context, WidgetRef ref) async {
+  final picked = await FilePicker.platform.pickFiles(
+    type: FileType.custom,
+    allowedExtensions: [
+      ...['pdf', 'jpg', 'jpeg', 'png', 'webp'],
+      ..._officeExtensions,
+    ],
+    allowMultiple: true,
+  );
+  final files = [for (final path in picked?.paths ?? []) File(path!)];
+  if (files.isEmpty || !context.mounted) return;
+  final limit = await askSizeLimit(context);
+  if (limit == null || !context.mounted) return;
+
+  var totalBefore = 0, totalAfter = 0, tooBig = 0;
+  final outputs = await runTool(context, 'Compressing…', () async {
+    final out = <String, Uint8List>{};
+    for (final file in files) {
+      final type = p.extension(file.path).toLowerCase();
+      final isOffice = _officeExtensions.contains(type.replaceFirst('.', ''));
+      final before = await file.length();
+      final bytes = type == '.pdf'
+          ? await CompressService().compressPdf(
+              file.path,
+              limit,
+              font: await loadUnicodeFont(),
+            )
+          : isOffice
+          ? await CompressService().compressOffice(
+              await file.readAsBytes(),
+              limit,
+            )
+          : await CompressService().compressImage(
+              await file.readAsBytes(),
+              limit,
+            );
+      if (bytes.length > limit) tooBig++;
+      if (bytes.length >= before) continue;
+      // Two picked files can share a name (photo.jpg and photo.png).
+      final ext = isOffice || type == '.pdf' ? type : '.jpg';
+      var name = '${baseName(file)} (compressed)$ext';
+      for (var i = 2; out.containsKey(name); i++) {
+        name = '${baseName(file)} (compressed $i)$ext';
+      }
+      out[name] = bytes;
+      totalBefore += before;
+      totalAfter += bytes.length;
+    }
+    return out;
+  });
+  if (outputs == null || !context.mounted) return;
+  if (outputs.isEmpty) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          tooBig > 0
+              ? "Couldn't make this any smaller."
+              : 'Already small enough. Nothing to do.',
+        ),
+      ),
+    );
+    return;
+  }
+  final docs = await importOutputs(ref, outputs);
+  if (!context.mounted) return;
+  await showResultSheet(
+    context,
+    docs: docs,
+    note:
+        '${FileUtils.formatFileSize(totalBefore)} → '
+        '${FileUtils.formatFileSize(totalAfter)}',
+    warning: tooBig == 0
+        ? null
+        : "Couldn't get ${files.length == 1 ? 'this' : '$tooBig of ${files.length} files'} "
+              'under the limit. This is as small as it goes.',
+  );
 }
 
 Future<void> excelToPdf(BuildContext context, WidgetRef ref) async {
