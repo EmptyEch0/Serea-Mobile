@@ -13,6 +13,7 @@ import '../../../core/config/providers.dart';
 import '../../../core/routing/app_router.dart';
 import '../../../core/utils/file_utils.dart';
 import '../../../core/utils/responsive_utils.dart';
+import '../../backup/backup_actions.dart';
 import '../../lock/app_lock.dart';
 
 /// Settings state providers.
@@ -101,6 +102,30 @@ class SettingsScreen extends ConsumerWidget {
               ],
             ),
 
+            const SizedBox(height: 28),
+
+            // ── Backup ─────────────────────────────────────────
+            _SectionTitle(title: 'Backup'),
+            const SizedBox(height: 12),
+            _SettingsCard(
+              children: [
+                _SettingsRow(
+                  icon: Icons.backup_outlined,
+                  title: 'Back up',
+                  subtitle: 'Save everything to one password-protected file',
+                  subtitleMaxLines: 2,
+                  onTap: () => backUp(context, ref),
+                ),
+                const _SettingsDivider(),
+                _SettingsRow(
+                  icon: Icons.restore_rounded,
+                  title: 'Restore',
+                  subtitle: 'Add back your documents from a backup file',
+                  subtitleMaxLines: 2,
+                  onTap: () => restoreBackup(context, ref),
+                ),
+              ],
+            ),
             const SizedBox(height: 28),
 
             // ── Privacy (phone only) ───────────────────────────

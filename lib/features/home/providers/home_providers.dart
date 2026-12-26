@@ -58,7 +58,7 @@ class DocumentOperationsNotifier extends Notifier<void> {
   Future<void> toggleFavorite(String id) async {
     final repo = ref.read(documentRepositoryProvider);
     await repo.toggleFavorite(id);
-    _invalidateAll();
+    refreshLists();
   }
 
   /// Deletes a document (metadata + file).
@@ -70,14 +70,14 @@ class DocumentOperationsNotifier extends Notifier<void> {
       await fileService.deleteFile(doc.path);
       await repo.delete(id);
     }
-    _invalidateAll();
+    refreshLists();
   }
 
   /// Renames a document.
   Future<void> renameDocument(String id, String newName) async {
     final repo = ref.read(documentRepositoryProvider);
     await repo.rename(id, newName);
-    _invalidateAll();
+    refreshLists();
   }
 
   /// Imports a file and adds it to the repository.
@@ -98,7 +98,7 @@ class DocumentOperationsNotifier extends Notifier<void> {
     // Import using the content hash as the ID
     final doc = await fileService.importFile(file, customId: hash);
     await repo.add(doc);
-    _invalidateAll();
+    refreshLists();
     return doc;
   }
 
@@ -109,11 +109,12 @@ class DocumentOperationsNotifier extends Notifier<void> {
     if (doc != null) {
       doc.lastOpenedAt = DateTime.now();
       await repo.update(doc);
-      _invalidateAll();
+      refreshLists();
     }
   }
 
-  void _invalidateAll() {
+  /// Reloads every document list, e.g. after a restore.
+  void refreshLists() {
     ref.invalidate(allDocumentsProvider);
     ref.invalidate(recentDocumentsProvider);
     ref.invalidate(favoriteDocumentsProvider);

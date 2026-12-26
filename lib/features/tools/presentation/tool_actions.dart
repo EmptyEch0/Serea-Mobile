@@ -19,6 +19,7 @@ import '../../../core/utils/pdf_font.dart';
 import '../../../core/routing/app_router.dart';
 import '../../../core/utils/file_utils.dart';
 import '../../../shared/widgets/result_sheet.dart';
+import '../../backup/backup_service.dart' show BackupException;
 import '../../home/providers/home_providers.dart';
 
 const passwordProtectedMessage =
@@ -63,6 +64,7 @@ Future<T?> runTool<T>(
 /// get one clear message.
 String toolErrorMessage(Object e) {
   if (e is PdfPasswordException) return e.message;
+  if (e is BackupException) return e.message;
   final text = e.toString().toLowerCase();
   if (text.contains('password') || text.contains('encrypt')) {
     return passwordProtectedMessage;
@@ -166,7 +168,13 @@ Future<void> printPdf(BuildContext context, WidgetRef ref) async {
 }
 
 /// Asks for a password; with [confirm], asks twice and requires a match.
-Future<String?> askPassword(BuildContext context, {required bool confirm}) {
+/// [note] is shown above the field.
+Future<String?> askPassword(
+  BuildContext context, {
+  required bool confirm,
+  int minLength = 1,
+  String? note,
+}) {
   final first = TextEditingController();
   final second = TextEditingController();
   String? error;
@@ -175,9 +183,15 @@ Future<String?> askPassword(BuildContext context, {required bool confirm}) {
     builder: (d) => StatefulBuilder(
       builder: (d, setState) => AlertDialog(
         title: Text(confirm ? 'Set a password' : 'Enter the password'),
+        scrollable: true,
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (note != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text(note),
+              ),
             TextField(
               controller: first,
               obscureText: true,
@@ -209,6 +223,8 @@ Future<String?> askPassword(BuildContext context, {required bool confirm}) {
             onPressed: () {
               if (first.text.isEmpty) {
                 setState(() => error = 'Enter a password.');
+              } else if (first.text.length < minLength) {
+                setState(() => error = 'Use at least $minLength characters.');
               } else if (confirm && first.text != second.text) {
                 setState(() => error = "Passwords don't match.");
               } else {
