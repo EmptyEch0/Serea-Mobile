@@ -90,7 +90,6 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
-    - assets/icon/
     - assets/fonts/
 
 # Keep the phone app small: it only runs GGUF models, on the CPU
