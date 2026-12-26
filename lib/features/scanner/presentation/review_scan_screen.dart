@@ -17,6 +17,7 @@ import '../../../shared/widgets/result_sheet.dart';
 import '../../home/providers/home_providers.dart';
 import '../../mydocs/my_docs.dart';
 import '../data/ml_kit_ocr.dart';
+import '../data/scan_naming.dart';
 import '../data/scan_session.dart';
 import '../data/searchable_pdf_builder.dart';
 import 'start_scan.dart';
@@ -36,11 +37,36 @@ class ReviewScanScreen extends ConsumerStatefulWidget {
 }
 
 class _ReviewScanScreenState extends ConsumerState<ReviewScanScreen> {
-  late final _name = TextEditingController(text: defaultScanName(DateTime.now()));
+  final _defaultName = defaultScanName(DateTime.now());
+  late final _name = TextEditingController(text: _defaultName);
   late List<String> _pages = widget.session.pagePaths;
   var _format = ScanSaveFormat.pdf;
   final _progress = ValueNotifier<String>('');
   var _saving = false;
+
+  /// Front and back on one page. On when scanning into My Docs > ID cards.
+  late var _idCard = widget.myDocsCategory == MyDocsCategory.id;
+
+  @override
+  void initState() {
+    super.initState();
+    _suggestName();
+  }
+
+  /// Names the scan after its heading, unless the user got there first.
+  Future<void> _suggestName() async {
+    if (!Platform.isAndroid || _pages.isEmpty) return;
+    try {
+      final lines = await recognizeLines(_pages.first);
+      final name = suggestScanName(lines, idCard: _idCard);
+      if (name == null || !mounted || _saving || _name.text != _defaultName) {
+        return;
+      }
+      _name.text = name;
+    } catch (_) {
+      // Only a suggestion: the date name stays.
+    }
+  }
 
   @override
   void dispose() {
@@ -129,8 +155,10 @@ class _ReviewScanScreenState extends ConsumerState<ReviewScanScreen> {
         }
         _progress.value = 'Building PDF';
         final pdf = File(p.join(tmp.path, '$name.pdf'));
-        await pdf.writeAsBytes(
-            await buildSearchablePdf(pages, font: await loadUnicodeFont()));
+        final font = await loadUnicodeFont();
+        await pdf.writeAsBytes(_idCard
+            ? await buildIdCardPdf(pages, font: font)
+            : await buildSearchablePdf(pages, font: font));
         docs.add(await _import(pdf));
       }
       if (_format != ScanSaveFormat.pdf) {
@@ -222,6 +250,15 @@ class _ReviewScanScreenState extends ConsumerState<ReviewScanScreen> {
               selected: {_format},
               onSelectionChanged: (s) => setState(() => _format = s.first),
             ),
+            if (_format != ScanSaveFormat.jpg)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('ID card'),
+                subtitle: const Text('Front and back on one page'),
+                value: _idCard,
+                onChanged:
+                    _saving ? null : (on) => setState(() => _idCard = on),
+              ),
             const SizedBox(height: 28),
             Row(children: [
               Expanded(

@@ -102,6 +102,10 @@ Future<void> startScan(BuildContext context, WidgetRef ref,
   }
 }
 
+/// ID card: scan front then back; saved on one page in My Docs > ID cards.
+Future<void> scanIdCard(BuildContext context, WidgetRef ref) =>
+    startScan(context, ref, myDocsCategory: MyDocsCategory.id);
+
 /// Image to PDF: pick photos, then the same Review screen as a scan.
 Future<void> startImageToPdf(BuildContext context, WidgetRef ref) async {
   final picked = await FilePicker.platform

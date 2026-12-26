@@ -44,6 +44,14 @@ final List<ToolDef> allTools = [
     run: startScan,
   ),
   ToolDef(
+    id: 'id_card',
+    label: 'ID card',
+    icon: Icons.badge_rounded,
+    section: ToolSection.scan,
+    androidOnly: true,
+    run: scanIdCard,
+  ),
+  ToolDef(
     id: 'qr_scan',
     label: 'QR scan',
     icon: Icons.qr_code_scanner_rounded,
