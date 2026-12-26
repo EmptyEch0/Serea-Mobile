@@ -227,6 +227,11 @@ class SettingsScreen extends ConsumerWidget {
                       'Version ${AppConstants.appVersion} • ${AppConstants.appDescription}',
                 ),
                 const _SettingsDivider(),
+                const _SettingsRow(
+                  icon: Icons.code_rounded,
+                  title: 'Developed by Likhith',
+                ),
+                const _SettingsDivider(),
                 _SettingsRow(
                   icon: Icons.shield_outlined,
                   title: 'Privacy Policy',
