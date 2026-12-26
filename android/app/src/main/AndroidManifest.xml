@@ -2,7 +2,9 @@
     <uses-permission android:name="android.permission.INTERNET"/>
     <!-- "On this phone": list documents already on the device (personal, sideloaded app) -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>
+    <!-- Personal documents: keep them out of Google cloud backup -->
     <application
+        android:allowBackup="false"
         android:label="Serea"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">

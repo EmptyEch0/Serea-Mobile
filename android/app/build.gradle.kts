@@ -7,7 +7,7 @@ plugins {
 
 android {
     namespace = "com.serea.app"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = 37 // permission_handler and receive_sharing_intent need 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
