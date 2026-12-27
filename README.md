@@ -138,3 +138,12 @@ flutter test
 ## Author
 
 Developed by Likhith ([@EmptyEch0](https://github.com/EmptyEch0)).
+
+## License
+
+Serea's own code is available under the [MIT License](LICENSE).
+
+Third-party parts keep their own licenses. In particular:
+
+- **Syncfusion Flutter PDF** is not open source. To build or use Serea with it, you need a Syncfusion [community or commercial license](https://pub.dev/packages/syncfusion_flutter_pdf/license).
+- **Roboto**, the bundled font, is under the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0).
