@@ -4,6 +4,7 @@
 // and launches the app with the custom Material 3 theme.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:google_fonts/google_fonts.dart';
 
 import 'core/theme/app_theme.dart';
 import 'core/config/providers.dart';
@@ -15,6 +16,9 @@ import 'features/share/share_intake.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // Poppins ships in assets/fonts, so never go online for fonts.
+  GoogleFonts.config.allowRuntimeFetching = false;
 
 // Initialize Hive before the app starts
   final hiveService = HiveService();

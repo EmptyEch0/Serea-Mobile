@@ -50,7 +50,6 @@ Your documents are processed on your device. Serea goes online only to download 
 
 - the AI models, from Hugging Face (Android, once)
 - the scanner component, through Google Play services (Android)
-- the Poppins font, from Google Fonts
 
 On Windows, the AI runs through [Ollama](https://ollama.com) on your own computer by default.
 
@@ -146,4 +145,5 @@ Serea's own code is available under the [MIT License](LICENSE).
 Third-party parts keep their own licenses. In particular:
 
 - **Syncfusion Flutter PDF** is not open source. To build or use Serea with it, you need a Syncfusion [community or commercial license](https://pub.dev/packages/syncfusion_flutter_pdf/license).
-- **Roboto**, the bundled font, is under the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0).
+- **Poppins**, the app's font, is under the [SIL Open Font License 1.1](assets/fonts/Poppins-OFL.txt).
+- **Roboto**, used in the PDFs Serea makes, is under the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0).
