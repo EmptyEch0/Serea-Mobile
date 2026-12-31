@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/config/providers.dart';
 import '../../../core/routing/app_router.dart';
+import '../../../core/utils/responsive_utils.dart';
 import '../domain/chat_session.dart';
 import '../domain/chat_message.dart';
 import '../domain/repositories/chat_repository.dart';
@@ -266,15 +267,24 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   @override
   Widget build(BuildContext context) {
     final messages = ref.watch(activeMessagesProvider(_sessionId));
+    // On a phone the history slides in over the chat instead of beside it.
+    final phone = !isDesktopLayout(context);
+    final sidebarOpen = !phone && _showSidebar;
 
     return Scaffold(
+      drawer: phone ? Drawer(child: SafeArea(child: _buildSidebar(context))) : null,
       appBar: AppBar(
+        leading: const BackButton(), // a drawer would put a menu button here
         title: Text(widget.documentId == 'general' ? 'General AI Chat' : 'DocChat RAG Assistant'),
         actions: [
-          IconButton(
-            icon: Icon(_showSidebar ? Icons.vertical_split_rounded : Icons.history_rounded),
-            tooltip: _showSidebar ? 'Hide Sidebar' : 'Show Chat History & Document Details',
-            onPressed: () => setState(() => _showSidebar = !_showSidebar),
+          Builder(
+            builder: (context) => IconButton(
+              icon: Icon(sidebarOpen ? Icons.vertical_split_rounded : Icons.history_rounded),
+              tooltip: sidebarOpen ? 'Hide Sidebar' : 'Show Chat History & Document Details',
+              onPressed: () => phone
+                  ? Scaffold.of(context).openDrawer()
+                  : setState(() => _showSidebar = !_showSidebar),
+            ),
           ),
           IconButton(
             icon: const Icon(Icons.delete_sweep_rounded),
@@ -304,7 +314,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       ),
       body: Row(
         children: [
-          if (_showSidebar) _buildSidebar(context),
+          if (sidebarOpen) _buildSidebar(context),
           Expanded(
             child: _isIndexing ? _buildIndexingScreen() : Column(
               children: [
@@ -720,47 +730,50 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                     final session = sessions[index];
                     final isSelected = session.id == _sessionId;
 
-                    return Container(
-                      margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                      decoration: BoxDecoration(
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      child: Material(
                         color: isSelected ? AppColors.accent.withValues(alpha: 0.1) : Colors.transparent,
                         borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: ListTile(
-                        dense: true,
-                        leading: Icon(
-                          session.documentId == null ? Icons.chat_bubble_outline_rounded : Icons.description_outlined,
-                          size: 18,
-                          color: isSelected ? AppColors.accent : AppColors.iconSecondary,
-                        ),
-                        title: Text(
-                          session.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                            color: isSelected ? AppColors.accent : AppColors.textPrimary,
+                        clipBehavior: Clip.antiAlias,
+                        child: ListTile(
+                          dense: true,
+                          leading: Icon(
+                            session.documentId == null ? Icons.chat_bubble_outline_rounded : Icons.description_outlined,
+                            size: 18,
+                            color: isSelected ? AppColors.accent : AppColors.iconSecondary,
                           ),
-                        ),
-                        subtitle: Text(
-                          '${session.messages.length} msgs · ${session.lastMessageAt.hour}:${session.lastMessageAt.minute.toString().padLeft(2, '0')}',
-                          style: const TextStyle(fontSize: 10),
-                        ),
-                        trailing: IconButton(
-                          icon: const Icon(Icons.close_rounded, size: 14),
-                          onPressed: () async {
-                            await chatRepo.deleteSession(session.id);
-                            setState(() {});
+                          title: Text(
+                            session.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                              color: isSelected ? AppColors.accent : AppColors.textPrimary,
+                            ),
+                          ),
+                          subtitle: Text(
+                            '${session.messages.length} msgs · ${session.lastMessageAt.hour}:${session.lastMessageAt.minute.toString().padLeft(2, '0')}',
+                            style: const TextStyle(fontSize: 10),
+                          ),
+                          trailing: IconButton(
+                            icon: const Icon(Icons.close_rounded, size: 14),
+                            onPressed: () async {
+                              await chatRepo.deleteSession(session.id);
+                              setState(() {});
+                            },
+                          ),
+                          onTap: () {
+                            if (!isDesktopLayout(context)) Navigator.pop(context); // the drawer
+                            if (isSelected) return;
+                            if (session.documentId == null) {
+                              context.pushReplacement(AppRoutes.chatPath('general'));
+                            } else {
+                              context.pushReplacement(AppRoutes.chatPath(session.documentId!));
+                            }
                           },
                         ),
-                        onTap: () {
-                          if (session.documentId == null) {
-                            context.pushReplacement(AppRoutes.chatPath('general'));
-                          } else {
-                            context.pushReplacement(AppRoutes.chatPath(session.documentId!));
-                          }
-                        },
                       ),
                     );
                   },
