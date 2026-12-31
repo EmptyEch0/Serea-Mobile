@@ -23,6 +23,7 @@ import '../../../shared/widgets/info_card.dart';
 import '../../home/providers/home_providers.dart';
 import '../../cache/data/services/cache_services.dart';
 import '../../cache/data/cache_manager.dart';
+import '../data/office_pages.dart';
 
 /// Provider to fetch a single document by ID.
 final previewDocumentProvider =
@@ -725,13 +726,22 @@ class _PreviewScreenState extends ConsumerState<PreviewScreen> {
           controller: _pdfController!,
           onTextSelected: (text) => setState(() => _selectedText = text),
         );
+      case '.docx':
+      case '.xlsx':
+      case '.xls':
+      case '.pptx':
+        return _OfficeViewer(
+          doc: doc,
+          controller: _pdfController!,
+          onTextSelected: (text) => setState(() => _selectedText = text),
+        );
       case '.txt':
+      case '.csv':
       case '.rtf':
         return _TextViewer(
           filePath: doc.path,
           onTextSelected: (text) => setState(() => _selectedText = text),
         );
-      case '.docx':
       case '.doc':
       case '.odt':
         return _TextViewer(
@@ -743,6 +753,7 @@ class _PreviewScreenState extends ConsumerState<PreviewScreen> {
       case '.jpg':
       case '.jpeg':
       case '.png':
+      case '.webp':
         return InteractiveViewer(child: Center(child: Image.file(File(doc.path))));
       default:
         return const Center(
@@ -868,6 +879,62 @@ class _PreviewScreenState extends ConsumerState<PreviewScreen> {
   }
 }
 
+// ── Office Viewer ───────────────────────────────────────────────────
+
+/// Word, Excel and PowerPoint as pages; a Word file that can't be drawn
+/// shows its text instead.
+class _OfficeViewer extends ConsumerWidget {
+  const _OfficeViewer({
+    required this.doc,
+    required this.controller,
+    required this.onTextSelected,
+  });
+
+  final DocumentEntity doc;
+  final PdfViewerController controller;
+  final ValueChanged<String?> onTextSelected;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final pages =
+        ref.watch(officePagesProvider((path: doc.path, extension: doc.extension)));
+    if (pages.isLoading) {
+      return const Center(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          CircularProgressIndicator(),
+          SizedBox(height: 12),
+          Text('Preparing preview…'),
+        ]),
+      );
+    }
+    final pdf = pages.valueOrNull;
+    if (pdf != null) {
+      return _PdfViewer(
+        filePath: doc.path,
+        bytes: pdf,
+        controller: controller,
+        onTextSelected: onTextSelected,
+      );
+    }
+    if (doc.extension.toLowerCase() == '.docx') {
+      return _TextViewer(
+        filePath: doc.path,
+        onTextSelected: onTextSelected,
+        isBinary: true,
+        extension: doc.extension,
+      );
+    }
+    return const Center(
+      child: Padding(
+        padding: EdgeInsets.all(24),
+        child: Text("Serea can't show this file. It may be damaged, "
+            'password-protected or in an old format.',
+            textAlign: TextAlign.center),
+      ),
+    );
+  }
+}
+
 // ── PDF Viewer ──────────────────────────────────────────────────────
 
 class _PdfViewer extends StatelessWidget {
@@ -875,58 +942,63 @@ class _PdfViewer extends StatelessWidget {
     required this.filePath,
     required this.controller,
     required this.onTextSelected,
+    this.bytes,
   });
 
   final String filePath;
+
+  /// The PDF to show, when it isn't the file itself.
+  final Uint8List? bytes;
   final PdfViewerController controller;
   final ValueChanged<String?> onTextSelected;
 
   @override
   Widget build(BuildContext context) {
-    return PdfViewer.file(
-      filePath,
-      controller: controller,
-      params: PdfViewerParams(
-        backgroundColor: AppColors.background,
-        textSelectionParams: PdfTextSelectionParams(
-          onTextSelectionChange: (selection) async {
-            if (!selection.hasSelectedText) {
-              onTextSelected(null);
-            } else {
-              final fullText = await selection.getSelectedText();
-              onTextSelected(fullText.trim().isEmpty ? null : fullText);
-            }
-          },
-        ),
-        pageOverlaysBuilder: (context, pageRect, page) {
-          // Page number overlay
-          return [
-            Align(
-              alignment: Alignment.bottomCenter,
-              child: Container(
-                margin: const EdgeInsets.only(bottom: 8),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  color: Colors.black54,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Text(
-                  'Page ${page.pageNumber}',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w500,
-                  ),
+    final params = PdfViewerParams(
+      backgroundColor: AppColors.background,
+      textSelectionParams: PdfTextSelectionParams(
+        onTextSelectionChange: (selection) async {
+          if (!selection.hasSelectedText) {
+            onTextSelected(null);
+          } else {
+            final fullText = await selection.getSelectedText();
+            onTextSelected(fullText.trim().isEmpty ? null : fullText);
+          }
+        },
+      ),
+      pageOverlaysBuilder: (context, pageRect, page) {
+        // Page number overlay
+        return [
+          Align(
+            alignment: Alignment.bottomCenter,
+            child: Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.symmetric(
+                horizontal: 10,
+                vertical: 4,
+              ),
+              decoration: BoxDecoration(
+                color: Colors.black54,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Text(
+                'Page ${page.pageNumber}',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w500,
                 ),
               ),
             ),
-          ];
-        },
-      ),
+          ),
+        ];
+      },
     );
+    final pdf = bytes;
+    return pdf == null
+        ? PdfViewer.file(filePath, controller: controller, params: params)
+        : PdfViewer.data(pdf,
+            sourceName: filePath, controller: controller, params: params);
   }
 }
 

@@ -65,7 +65,7 @@ abstract final class AppRoutes {
   static String docChatPath(String id, {String? prompt}) => prompt == null
       ? '/doc-chat/$id'
       : '/doc-chat/$id?q=${Uri.encodeQueryComponent(prompt)}';
-  static String myDocsCategoryPath(MyDocsCategory c) => '/my-docs/${c.name}';
+  static String myDocsCategoryPath(MyDocsCategory c) => '/my-docs/${Uri.encodeComponent(c.name)}';
   static String questionPaperFor(String docId) =>
       '$questionPaperGenerator?doc=$docId';
 }
@@ -297,8 +297,7 @@ final appRouter = GoRouter(
       path: AppRoutes.myDocsCategory,
       parentNavigatorKey: rootNavigatorKey,
       builder: (context, state) => MyDocsCategoryScreen(
-        category: MyDocsCategory.values
-            .byName(state.pathParameters['category']!),
+        category: MyDocsCategory.named(state.pathParameters['category']!),
       ),
     ),
     GoRoute(

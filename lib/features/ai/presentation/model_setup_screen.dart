@@ -1,12 +1,12 @@
-import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:path_provider/path_provider.dart';
-import 'package:llamadart/llamadart.dart';
 
+import '../../../core/routing/app_router.dart';
 import '../../../core/theme/app_colors.dart';
-import '../../../core/config/providers.dart';
+import '../data/model_downloads.dart';
+import 'ai_dashboard_screen.dart' show llmStatusProvider;
 
 class ModelSetupScreen extends ConsumerStatefulWidget {
   const ModelSetupScreen({super.key});
@@ -16,126 +16,35 @@ class ModelSetupScreen extends ConsumerStatefulWidget {
 }
 
 class _ModelSetupScreenState extends ConsumerState<ModelSetupScreen> {
-  bool _isDownloading = false;
-  String _currentStep = 'Ready to download';
-  double _progress = 0.0;
-  String _error = '';
-  bool _completed = false;
+  String? _startError;
 
-  @override
-  void initState() {
-    super.initState();
-    _checkExistingModels();
-  }
-
-  Future<void> _checkExistingModels() async {
+  Future<void> _run(Future<void> Function() action) async {
+    setState(() => _startError = null);
     try {
-      final appCacheDir = await getApplicationCacheDirectory();
-      final llmFile = File('${appCacheDir.path}/models/hf/Qwen/Qwen2.5-1.5B-Instruct-GGUF/qwen2.5-1.5b-instruct-q4_k_m.gguf');
-      final embedFile = File('${appCacheDir.path}/models/hf/second-state/All-MiniLM-L6-v2-GGUF/all-MiniLM-L6-v2-Q4_K_M.gguf');
-
-      if (await llmFile.exists() && await embedFile.exists()) {
-        setState(() {
-          _completed = true;
-          _currentStep = 'Models already downloaded!';
-          _progress = 1.0;
-        });
-        // Auto-navigate to dashboard if already done
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          context.go('/ai');
-        });
+      await action();
+    } on PlatformException catch (e) {
+      if (mounted) {
+        setState(() => _startError = "Couldn't start the download: ${e.message}");
       }
-    } catch (_) {
-      // Ignored, proceed to manual download
     }
+    if (mounted) ref.invalidate(modelDownloadProvider);
   }
 
-  Future<void> _startDownload() async {
-    setState(() {
-      _isDownloading = true;
-      _error = '';
-      _progress = 0.0;
-    });
-
-    try {
-      final appCacheDir = await getApplicationCacheDirectory();
-      final downloadManager = DefaultModelDownloadManager.auto(
-        appPrivateCacheDirectory: appCacheDir.path,
-      );
-
-      final engine = LlamaEngine(
-        LlamaBackend(),
-        modelDownloadManager: downloadManager,
-      );
-
-      // Step 1: Download Embedding Model (~90MB)
-      setState(() {
-        _currentStep = 'Downloading Embedding Model (all-MiniLM-L6-v2) - ~90MB...';
-        _progress = 0.0;
-      });
-
-      await engine.loadModelSource(
-        ModelSource.parse(
-          'hf://second-state/All-MiniLM-L6-v2-GGUF/all-MiniLM-L6-v2-Q4_K_M.gguf',
-        ),
-        onProgress: (p) {
-          final frac = p.fraction;
-          if (frac != null) {
-            setState(() {
-              _progress = frac * 0.1; // 10% of total progress
-            });
-          }
-        },
-      );
-
-      // Step 2: Download Main LLM Model (~980MB)
-      setState(() {
-        _currentStep = 'Downloading Qwen 2.5 1.5B Chat Model - ~980MB...';
-        _progress = 0.1;
-      });
-
-      await engine.loadModelSource(
-        ModelSource.parse(
-          'hf://Qwen/Qwen2.5-1.5B-Instruct-GGUF/qwen2.5-1.5b-instruct-q4_k_m.gguf',
-        ),
-        onProgress: (p) {
-          final frac = p.fraction;
-          if (frac != null) {
-            setState(() {
-              _progress = 0.1 + (frac * 0.9); // Remaining 90% of total progress
-            });
-          }
-        },
-      );
-
-      await engine.dispose();
-
-      setState(() {
-        _isDownloading = false;
-        _completed = true;
-        _currentStep = 'All models downloaded successfully!';
-        _progress = 1.0;
-      });
-
-      // Force refresh of the LLM connection status providers
-      ref.invalidate(llmServiceProvider);
-
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Offline AI models ready!')),
-      );
-
-      context.go('/ai');
-    } catch (e) {
-      setState(() {
-        _isDownloading = false;
-        _error = 'Download failed: $e\n\nPlease ensure you have a stable network connection and at least 1.5 GB of free space.';
-      });
-    }
-  }
+  static String _gb(int bytes) => '${(bytes / 1e9).toStringAsFixed(2)} GB';
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(modelDownloadProvider, (_, next) {
+      if (next.valueOrNull?.state != ModelState.done) return;
+      ref.invalidate(llmStatusProvider);
+      context.go(AppRoutes.aiDashboard);
+    });
+    final download = ref.watch(modelDownloadProvider).valueOrNull ??
+        const ModelDownload(ModelState.none);
+    final active = download.active;
+    final error = _startError ??
+        (download.state == ModelState.failed ? download.message : null);
+
     return Scaffold(
       backgroundColor: AppColors.background,
       body: SafeArea(
@@ -197,17 +106,17 @@ class _ModelSetupScreenState extends ConsumerState<ModelSetupScreen> {
                                   ),
                             ),
                             const SizedBox(height: 8),
-                            const Text('• LLM: Qwen-2.5-1.5B-Instruct-Q4_K_M (980MB)'),
-                            const Text('• Embeddings: all-MiniLM-L6-v2-Q4_K_M (90MB)'),
+                            const Text('• LLM: Qwen-2.5-1.5B-Instruct-Q4_K_M (1.12 GB)'),
+                            const Text('• Embeddings: all-MiniLM-L6-v2-Q4_K_M (21 MB)'),
                             const SizedBox(height: 8),
-                            const Text('Required storage: ~1.1 GB'),
+                            const Text('Required storage: about 1.2 GB'),
                           ],
                         ),
                       ),
                       const SizedBox(height: 32),
-                      if (_isDownloading) ...[
+                      if (active) ...[
                         LinearProgressIndicator(
-                          value: _progress,
+                          value: download.fraction,
                           color: AppColors.accent,
                           backgroundColor: AppColors.background,
                         ),
@@ -215,36 +124,51 @@ class _ModelSetupScreenState extends ConsumerState<ModelSetupScreen> {
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Expanded(
-                              child: Text(
-                                _currentStep,
-                                style: const TextStyle(fontSize: 12),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
+                            Text(
+                              '${_gb(download.downloaded)} of ${_gb(ModelDownload.total)}',
+                              style: const TextStyle(fontSize: 12),
                             ),
                             Text(
-                              '${(_progress * 100).toStringAsFixed(0)}%',
+                              '${(download.fraction * 100).toStringAsFixed(0)}%',
                               style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
                             ),
                           ],
                         ),
+                        const SizedBox(height: 12),
+                        Text(
+                          download.state == ModelState.waiting
+                              ? download.message
+                              : 'You can close Serea. The download continues, and '
+                                  'your notifications show its progress.',
+                          style: const TextStyle(fontSize: 12),
+                          textAlign: TextAlign.center,
+                        ),
+                        const SizedBox(height: 16),
+                        ElevatedButton(
+                          onPressed: () => context.go(AppRoutes.home),
+                          child: const Text('Continue in background'),
+                        ),
+                        const SizedBox(height: 12),
+                        TextButton(
+                          onPressed: () => _run(ModelDownloads.cancel),
+                          child: const Text('Cancel download'),
+                        ),
                       ] else ...[
-                        if (_error.isNotEmpty) ...[
+                        if (error != null) ...[
                           Text(
-                            _error,
+                            error,
                             style: const TextStyle(color: AppColors.error, fontSize: 12),
                             textAlign: TextAlign.center,
                           ),
                           const SizedBox(height: 16),
                         ],
                         ElevatedButton(
-                          onPressed: _completed ? () => context.go('/ai') : _startDownload,
-                          child: Text(_completed ? 'Get Started' : 'Download Models'),
+                          onPressed: () => _run(ModelDownloads.start),
+                          child: Text(error == null ? 'Download Models' : 'Try again'),
                         ),
                         const SizedBox(height: 12),
                         TextButton(
-                          onPressed: () => context.go('/'),
+                          onPressed: () => context.go(AppRoutes.home),
                           child: const Text('Configure Later'),
                         ),
                       ],

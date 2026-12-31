@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_description">Scan, add and open your latest documents</string>
+    <string name="widget_scan">Scan a document</string>
+    <string name="widget_add">Add to My Docs</string>
+    <string name="widget_open">Open Serea</string>
+    <string name="widget_empty">Tap + to add</string>
+    <string name="widget_locked">Serea is locked</string>
+</resources>

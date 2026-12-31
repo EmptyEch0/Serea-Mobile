@@ -10,6 +10,7 @@ import '../../../core/routing/app_router.dart';
 import '../../../core/utils/responsive_utils.dart';
 import '../../../shared/widgets/section_header.dart';
 import '../../home/providers/home_providers.dart';
+import '../data/model_downloads.dart';
 import 'ai_settings_sheet.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:uuid/uuid.dart';
@@ -36,6 +37,15 @@ class AiDashboardScreen extends ConsumerWidget {
     final isOnlineAsync = ref.watch(llmStatusProvider);
     final modelsAsync = ref.watch(llmModelsProvider);
     final docsAsync = ref.watch(allDocumentsProvider);
+    final download = ref.watch(modelDownloadProvider).valueOrNull;
+    // The models finished downloading since the last check: start the AI.
+    ref.listen(modelDownloadProvider, (previous, next) {
+      if (next.valueOrNull?.state == ModelState.done &&
+          previous?.valueOrNull?.state != ModelState.done &&
+          ref.read(llmStatusProvider).valueOrNull == false) {
+        ref.invalidate(llmStatusProvider);
+      }
+    });
 
     return Scaffold(
       appBar: AppBar(
@@ -66,11 +76,11 @@ class AiDashboardScreen extends ConsumerWidget {
               // ── Status Card ──────────────────────────────────────
               isOnlineAsync.when(
                 loading: () => const Center(child: CircularProgressIndicator()),
-                error: (_, __) => _buildStatusCard(context, false, []),
+                error: (_, __) => _buildStatusCard(context, false, [], download),
                 data: (isOnline) => modelsAsync.when(
-                  loading: () => _buildStatusCard(context, isOnline, []),
-                  error: (_, __) => _buildStatusCard(context, isOnline, []),
-                  data: (models) => _buildStatusCard(context, isOnline, models),
+                  loading: () => _buildStatusCard(context, isOnline, [], download),
+                  error: (_, __) => _buildStatusCard(context, isOnline, [], download),
+                  data: (models) => _buildStatusCard(context, isOnline, models, download),
                 ),
               ),
 
@@ -105,13 +115,21 @@ class AiDashboardScreen extends ConsumerWidget {
     );
   }
 
-  Widget _buildStatusCard(BuildContext context, bool isOnline, List<String> models) {
+  Widget _buildStatusCard(BuildContext context, bool isOnline,
+      List<String> models, ModelDownload? download) {
+    final downloading = !isOnline && download != null && download.active;
     final isMobile = Platform.isAndroid || Platform.isIOS;
-    final statusTitle = isMobile
+    final statusTitle = downloading
+        ? 'Downloading AI models: ${(download.fraction * 100).toStringAsFixed(0)}%'
+        : isMobile
         ? (isOnline ? 'Local On-Device AI Active' : 'On-Device AI Models Missing')
         : (isOnline ? 'Ollama Offline Server Connected' : 'Ollama Offline Server Disconnected');
 
-    final statusDesc = isMobile
+    final statusDesc = downloading
+        ? (download.state == ModelState.waiting
+            ? download.message
+            : 'You can close Serea. The download continues in the background.')
+        : isMobile
         ? (isOnline
             ? 'All AI workloads are running completely on this mobile device. Your data never leaves your phone.'
             : 'To run AI search, summarization, and chat offline, we need to download local Qwen and MiniLM models on this device.')
@@ -145,7 +163,11 @@ class AiDashboardScreen extends ConsumerWidget {
                 width: 14,
                 height: 14,
                 decoration: BoxDecoration(
-                  color: isOnline ? AppColors.success : AppColors.error,
+                  color: isOnline
+                      ? AppColors.success
+                      : downloading
+                          ? AppColors.accent
+                          : AppColors.error,
                   shape: BoxShape.circle,
                 ),
               ),
@@ -155,7 +177,11 @@ class AiDashboardScreen extends ConsumerWidget {
                   statusTitle,
                   style: Theme.of(context).textTheme.titleSmall?.copyWith(
                         fontWeight: FontWeight.w600,
-                        color: isOnline ? AppColors.success : AppColors.error,
+                        color: isOnline
+                            ? AppColors.success
+                            : downloading
+                                ? AppColors.accent
+                                : AppColors.error,
                       ),
                 ),
               ),
@@ -174,7 +200,9 @@ class AiDashboardScreen extends ConsumerWidget {
             ElevatedButton.icon(
               onPressed: () => context.go(AppRoutes.aiSetup),
               icon: const Icon(Icons.download_for_offline),
-              label: const Text('Download Local AI Models (~1.1 GB)'),
+              label: Text(downloading
+                  ? 'See progress'
+                  : 'Download Local AI Models (~1.1 GB)'),
             ),
           ],
           if (isOnline && models.isNotEmpty) ...[

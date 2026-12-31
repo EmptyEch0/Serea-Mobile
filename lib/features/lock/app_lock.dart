@@ -1,4 +1,5 @@
 /// Optional fingerprint lock (off by default; Android only).
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -32,6 +33,22 @@ Future<bool> authenticateOwner() async {
   }
 }
 
+/// True while the lock screen covers the app.
+final appLocked = ValueNotifier(false);
+
+/// Completes once the lock screen is gone; at once if there is none.
+Future<void> whenUnlocked() async {
+  if (!appLocked.value) return;
+  final unlocked = Completer<void>();
+  void check() {
+    if (!appLocked.value && !unlocked.isCompleted) unlocked.complete();
+  }
+
+  appLocked.addListener(check);
+  await unlocked.future;
+  appLocked.removeListener(check);
+}
+
 class AppLockGate extends ConsumerStatefulWidget {
   const AppLockGate({super.key, required this.child});
 
@@ -43,7 +60,7 @@ class AppLockGate extends ConsumerStatefulWidget {
 
 class _AppLockGateState extends ConsumerState<AppLockGate>
     with WidgetsBindingObserver {
-  var _locked = false;
+  bool get _locked => appLocked.value;
   var _authenticating = false;
   DateTime? _backgroundedAt;
 
@@ -58,7 +75,7 @@ class _AppLockGateState extends ConsumerState<AppLockGate>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     if (shouldLock(enabled: _enabled, backgroundedAt: null, now: DateTime.now())) {
-      _locked = true;
+      appLocked.value = true;
       WidgetsBinding.instance.addPostFrameCallback((_) => _unlock());
     }
   }
@@ -80,7 +97,7 @@ class _AppLockGateState extends ConsumerState<AppLockGate>
               enabled: _enabled,
               backgroundedAt: _backgroundedAt,
               now: DateTime.now())) {
-        setState(() => _locked = true);
+        setState(() => appLocked.value = true);
         _unlock();
       }
       _backgroundedAt = null;
@@ -92,7 +109,7 @@ class _AppLockGateState extends ConsumerState<AppLockGate>
     _authenticating = true;
     final ok = await authenticateOwner();
     _authenticating = false;
-    if (ok && mounted) setState(() => _locked = false);
+    if (ok && mounted) setState(() => appLocked.value = false);
   }
 
   @override

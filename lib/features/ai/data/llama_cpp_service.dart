@@ -1,7 +1,7 @@
-import 'dart:io';
 import 'package:path_provider/path_provider.dart';
 import 'package:llamadart/llamadart.dart';
 import '../../../core/services/local_llm_service.dart';
+import 'model_downloads.dart';
 
 class LlamaCppService implements LocalLlmService {
   @override
@@ -21,13 +21,14 @@ class LlamaCppService implements LocalLlmService {
     }
   }
 
-  String _getModelUri(String modelName) {
+  /// Null for the default chat model, which [ModelDownloads] stores.
+  String? _getModelUri(String modelName) {
     if (modelName.contains('3B') || modelName.contains('3b')) {
       return 'hf://Qwen/Qwen2.5-3B-Instruct-GGUF/qwen2.5-3b-instruct-q4_k_m.gguf';
     } else if (modelName.contains('Llama-3.2-1B') || modelName.contains('llama3.2:1b')) {
       return 'hf://bartowski/Llama-3.2-1B-Instruct-GGUF/Llama-3.2-1B-Instruct-Q4_K_M.gguf';
     }
-    return 'hf://Qwen/Qwen2.5-1.5B-Instruct-GGUF/qwen2.5-1.5b-instruct-q4_k_m.gguf';
+    return null;
   }
 
   @override
@@ -63,6 +64,14 @@ class LlamaCppService implements LocalLlmService {
   LlamaEngine? _embedEngine;
   bool _isInitializing = false;
 
+  static Future<ModelSource> _downloaded(AiModel model) async {
+    final path = await ModelDownloads.path(model);
+    if (path == null) {
+      throw StateError('Download the AI models first, from the AI tab.');
+    }
+    return ModelSource.path(path);
+  }
+
   Future<void> _ensureInitialized() async {
     if (_llmEngine != null && _embedEngine != null) return;
     if (_isInitializing) {
@@ -75,7 +84,11 @@ class LlamaCppService implements LocalLlmService {
 
     try {
       final appCacheDir = await getApplicationCacheDirectory();
-      
+      final embedSource = await _downloaded(AiModel.embedding);
+      final uri = _getModelUri(_llmModel);
+      final llmSource =
+          uri == null ? await _downloaded(AiModel.chat) : ModelSource.parse(uri);
+
       // Initialize LLM Engine
       final llmEngine = LlamaEngine(
         LlamaBackend(),
@@ -85,7 +98,7 @@ class LlamaCppService implements LocalLlmService {
       );
       
       await llmEngine.loadModelSource(
-        ModelSource.parse(_getModelUri(_llmModel)),
+        llmSource,
         modelParams: ModelParams(
           contextSize: contextLength,
           gpuLayers: 0, // Fallback to CPU for safe CPU/Vulkan compatibility
@@ -93,17 +106,10 @@ class LlamaCppService implements LocalLlmService {
       );
       
       // Initialize Embedding Engine
-      final embedEngine = LlamaEngine(
-        LlamaBackend(),
-        modelDownloadManager: DefaultModelDownloadManager.auto(
-          appPrivateCacheDirectory: appCacheDir.path,
-        ),
-      );
+      final embedEngine = LlamaEngine(LlamaBackend());
       
       await embedEngine.loadModelSource(
-        ModelSource.parse(
-          'hf://second-state/All-MiniLM-L6-v2-GGUF/all-MiniLM-L6-v2-Q4_K_M.gguf',
-        ),
+        embedSource,
         modelParams: const ModelParams(
           contextSize: 512,
           gpuLayers: 0,
@@ -122,14 +128,9 @@ class LlamaCppService implements LocalLlmService {
     try {
       if (_llmEngine != null && _embedEngine != null) return true;
       
-      final appCacheDir = await getApplicationCacheDirectory();
-      
-      final llmFile = File('${appCacheDir.path}/models/hf/Qwen/Qwen2.5-1.5B-Instruct-GGUF/qwen2.5-1.5b-instruct-q4_k_m.gguf');
-      final embedFile = File('${appCacheDir.path}/models/hf/second-state/All-MiniLM-L6-v2-GGUF/all-MiniLM-L6-v2-Q4_K_M.gguf');
-      
-      if (await llmFile.exists() && await embedFile.exists()) {
+      if ((await ModelDownloads.status()).state == ModelState.done) {
         await _ensureInitialized();
-        return true;
+        return _llmEngine != null && _embedEngine != null;
       }
       return false;
     } catch (_) {

@@ -203,10 +203,13 @@ class _DeviceFilesViewState extends ConsumerState<DeviceFilesView>
                                 overflow: TextOverflow.ellipsis),
                             onTap: () => _open(f),
                             trailing: PopupMenuButton<String>(
-                              onSelected: (a) => a == 'share'
-                                  ? Share.shareXFiles([XFile(f.path)])
-                                  : _addToMyDocs(f),
+                              onSelected: (a) => switch (a) {
+                                'preview' => _open(f),
+                                'share' => Share.shareXFiles([XFile(f.path)]),
+                                _ => _addToMyDocs(f),
+                              },
                               itemBuilder: (_) => const [
+                                PopupMenuItem(value: 'preview', child: Text('Preview')),
                                 PopupMenuItem(value: 'share', child: Text('Share')),
                                 PopupMenuItem(value: 'mydocs', child: Text('Add to My Docs')),
                               ],

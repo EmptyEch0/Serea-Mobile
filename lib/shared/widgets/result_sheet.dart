@@ -1,4 +1,4 @@
-/// The sheet shown after anything is saved: Open · Share · Save to phone.
+/// The sheet shown after anything is saved: Preview · Share · Save to phone.
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -12,11 +12,12 @@ import '../../core/theme/app_colors.dart';
 import 'ai_quick_prompts.dart';
 
 const _openable = {
-  '.pdf', '.txt', '.rtf', '.docx', '.doc', '.odt', '.jpg', '.jpeg', '.png',
+  '.pdf', '.txt', '.rtf', '.csv', '.docx', '.doc', '.odt', '.xlsx', '.xls',
+  '.pptx', '.jpg', '.jpeg', '.png', '.webp',
 };
 
 /// [context] must stay mounted after the sheet closes (e.g. the root
-/// navigator's context), since Open pushes a route from it.
+/// navigator's context), since Preview pushes a route from it.
 Future<void> showResultSheet(
   BuildContext context, {
   required List<DocumentEntity> docs,
@@ -86,8 +87,8 @@ Future<void> showResultSheet(
                     Navigator.pop(sheet);
                     context.push(AppRoutes.previewPath(first.id));
                   },
-                  icon: const Icon(Icons.open_in_new_rounded),
-                  label: const Text('Open'),
+                  icon: const Icon(Icons.visibility_rounded),
+                  label: const Text('Preview'),
                 ),
               OutlinedButton.icon(
                 onPressed: () =>

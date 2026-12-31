@@ -38,11 +38,13 @@ Serea scans, converts, edits and organizes documents, and lets you ask questions
 
 ### Keep things in order
 
-- **My Docs:** a place for ID cards, certificates and other personal documents
+- **My Docs:** a place for ID cards, certificates and other personal documents, with folders you name yourself
+- **Preview:** see PDF, Word, Excel, PowerPoint, text and image files without leaving Serea
+- **Home-screen widget (Android):** today's date, scan, add, and your latest documents
 - **On this phone (Android):** find documents and photos already on the device
 - **Share to Serea (Android):** send files to it from other apps
 - **Backup and restore:** your whole library in one password-protected file (AES-256 zip)
-- **Fingerprint lock (Android):** optional, off by default
+- **Fingerprint lock (Android):** optional, off by default. While it's on, the widget shows no document names
 
 ## Privacy
 
@@ -81,7 +83,7 @@ flutter build apk --release --target-platform android-arm64 --split-per-abi
 
 The file is saved as `build/app/outputs/flutter-apk/app-arm64-v8a-release.apk`.
 
-To use the AI, open the **AI** tab and download the models (about 1.1 GB): Qwen 2.5 1.5B Instruct for chat and all-MiniLM-L6-v2 for search. After that, the AI works offline.
+To use the AI, open the **AI** tab and download the models (about 1.1 GB): Qwen 2.5 1.5B Instruct for chat and all-MiniLM-L6-v2 for search. Android's download service fetches them, so you can close Serea while it works. After that, the AI works offline.
 
 #### Signing (optional)
 

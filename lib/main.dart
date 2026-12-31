@@ -11,6 +11,7 @@ import 'core/config/providers.dart';
 import 'core/routing/app_router.dart';
 import 'core/constants/app_constants.dart';
 import 'core/services/hive_service.dart';
+import 'features/home_widget/home_widget.dart';
 import 'features/lock/app_lock.dart';
 import 'features/share/share_intake.dart';
 
@@ -49,8 +50,10 @@ class _SereaAppState extends ConsumerState<SereaApp> {
   void initState() {
     super.initState();
     // After the first frame, so the router can take the pushed route.
-    WidgetsBinding.instance
-        .addPostFrameCallback((_) => startShareIntake(ref, _messenger));
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      startShareIntake(ref, _messenger);
+      startHomeWidget(ref);
+    });
   }
 
   @override
