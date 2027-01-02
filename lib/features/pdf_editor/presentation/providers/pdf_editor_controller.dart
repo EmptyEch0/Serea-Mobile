@@ -462,7 +462,7 @@ class PdfEditorNotifier extends StateNotifier<PdfEditorState> {
           .join('\n\n');
 
       final systemInstruction = '''
-You are an expert AI Document Editor built inside DocFusion AI PDF Editor.
+You are an expert AI Document Editor built inside the Serea PDF Editor.
 Your task is to follow the user's editing instructions on the document fields (e.g. "change name John to Jane", "update title to Executive Summary", "fix grammar", "change paragraph 1 to...").
 
 DOCUMENT FIELDS:

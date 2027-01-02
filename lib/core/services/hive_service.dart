@@ -53,6 +53,13 @@ class HiveService {
       Hive.openBox<String>(AppConstants.studyBooksBox),
     ]);
 
+    // Older versions could store made-up search data and page numbers. It is
+    // made again from the documents when it's needed.
+    if (settingsBox.get('indexVersion') != 2) {
+      await vectorChunksBox.clear();
+      await settingsBox.put('indexVersion', 2);
+    }
+
     _initialized = true;
   }
 

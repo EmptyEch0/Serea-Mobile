@@ -4,6 +4,7 @@
 /// docx_to_text for DOCX files, and direct read for plain text.
 /// Replaces the broken regex-based extraction used previously.
 import 'dart:io';
+import 'dart:isolate';
 import 'package:syncfusion_flutter_pdf/pdf.dart';
 import 'package:serea/core/utils/docx_to_text_util.dart';
 import 'package:excel_plus/excel_plus.dart' hide Border;
@@ -73,7 +74,7 @@ class TextExtractionService {
       final extLower = lower.startsWith('.') ? lower : '.$lower';
 
       if (extLower == '.pdf') {
-        final pdfResult = await _extractFromPdf(file);
+        final pdfResult = await _pdfInBackground(filePath);
         if (pdfResult.isEmpty) {
           final ocrService = _ocrService ?? OcrService(OCRCacheService(CacheManager(null)));
           final ocrText = await ocrService.performPdfScannedOcr(file);
@@ -97,7 +98,7 @@ class TextExtractionService {
           layout: layout,
         );
       } else if (extLower == '.docx' || extLower == '.doc') {
-        return await _extractFromDocx(file);
+        return await _docxInBackground(filePath);
       } else if (extLower == '.xlsx' || extLower == '.xls') {
         return await _extractFromExcel(file);
       } else if (extLower == '.csv') {
@@ -128,6 +129,14 @@ class TextExtractionService {
       );
     }
   }
+
+  // Reading a long document takes seconds on a phone. On the UI isolate that
+  // froze the app until Android offered to close it. Static, so the isolate
+  // gets only the path and not this service's caches.
+  static Future<ExtractionResult> _pdfInBackground(String path) =>
+      Isolate.run(() => TextExtractionService()._extractFromPdf(File(path)));
+  static Future<ExtractionResult> _docxInBackground(String path) =>
+      Isolate.run(() => TextExtractionService()._extractFromDocx(File(path)));
 
   /// Regex to match actual page number footers like "Page 2 of 26" or "page 1 of 10".
   static final _pageNumberRegex = RegExp(

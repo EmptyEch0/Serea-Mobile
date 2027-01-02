@@ -34,6 +34,8 @@ class AiDashboardScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final padding = getPagePadding(context);
+    final phone = !isDesktopLayout(context);
+    final gap = SizedBox(height: phone ? 16 : 28);
     final isOnlineAsync = ref.watch(llmStatusProvider);
     final modelsAsync = ref.watch(llmModelsProvider);
     final docsAsync = ref.watch(allDocumentsProvider);
@@ -71,7 +73,7 @@ class AiDashboardScreen extends ConsumerWidget {
             ref.invalidate(llmModelsProvider);
           },
           child: ListView(
-            padding: EdgeInsets.fromLTRB(padding, 24, padding, 100),
+            padding: EdgeInsets.fromLTRB(padding, phone ? 8 : 24, padding, phone ? 24 : 100),
             children: [
               // ── Status Card ──────────────────────────────────────
               isOnlineAsync.when(
@@ -84,7 +86,8 @@ class AiDashboardScreen extends ConsumerWidget {
                 ),
               ),
 
-              const SizedBox(height: 28),
+              gap,
+              if (phone) ...[_buildAskCard(context), gap],
 
               // ── Quick Semantic Search Banner ────────────────────
               _buildSemanticSearchBanner(context),
@@ -117,6 +120,7 @@ class AiDashboardScreen extends ConsumerWidget {
 
   Widget _buildStatusCard(BuildContext context, bool isOnline,
       List<String> models, ModelDownload? download) {
+    if (isOnline && !isDesktopLayout(context)) return _buildReadyLine(context);
     final downloading = !isOnline && download != null && download.active;
     final isMobile = Platform.isAndroid || Platform.isIOS;
     final statusTitle = downloading
@@ -135,7 +139,7 @@ class AiDashboardScreen extends ConsumerWidget {
             : 'To run AI search, summarization, and chat offline, we need to download local Qwen and MiniLM models on this device.')
         : (isOnline
             ? 'All AI workloads are running completely on this device. Your data never leaves your machine.'
-            : 'DocFusion AI uses Ollama to run models locally. Please start the Ollama application on your system to enable local AI features.');
+            : 'Serea uses Ollama to run models locally. Please start the Ollama application on your system to enable local AI features.');
 
     return Container(
       padding: const EdgeInsets.all(20),
@@ -234,6 +238,155 @@ class AiDashboardScreen extends ConsumerWidget {
     );
   }
 
+  /// On a phone, a working AI needs one line and not half the screen. The
+  /// models are in the settings.
+  Widget _buildReadyLine(BuildContext context) {
+    return Row(
+      children: [
+        const SizedBox(width: 4),
+        const Icon(Icons.check_circle_rounded, size: 18, color: AppColors.success),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            'AI is ready. Everything stays on this device.',
+            style: Theme.of(context)
+                .textTheme
+                .bodySmall
+                ?.copyWith(color: AppColors.textSecondary),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildAskCard(BuildContext context) {
+    final radius = BorderRadius.circular(AppConstants.radiusLG);
+    final text = Theme.of(context).textTheme;
+    return Material(
+      color: Colors.transparent,
+      child: Ink(
+        decoration: BoxDecoration(
+          borderRadius: radius,
+          gradient: const LinearGradient(
+            colors: [AppColors.accentGradientStart, AppColors.accentGradientEnd],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          boxShadow: const [
+            BoxShadow(
+                color: AppColors.shadowGlow, blurRadius: 16, offset: Offset(0, 6)),
+          ],
+        ),
+        child: InkWell(
+          borderRadius: radius,
+          onTap: () => context.push(AppRoutes.chatPath('general')),
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Ask AI',
+                    style: text.titleLarge?.copyWith(
+                        color: Colors.white, fontWeight: FontWeight.w700)),
+                const SizedBox(height: 2),
+                Text('Works without the internet',
+                    style: text.bodySmall?.copyWith(color: Colors.white)),
+                const SizedBox(height: 16),
+                Container(
+                  padding: const EdgeInsets.fromLTRB(16, 6, 6, 6),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(24),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text('Ask anything...',
+                            style: text.bodyMedium
+                                ?.copyWith(color: AppColors.textSecondary)),
+                      ),
+                      const CircleAvatar(
+                        radius: 18,
+                        backgroundColor: AppColors.accent,
+                        child: Icon(Icons.arrow_upward_rounded,
+                            size: 20, color: Colors.white),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Two equal cards a row, edge to edge with the cards above. An odd last
+  /// one gets the whole row.
+  Widget _buildActionRows(BuildContext context, List<_ActionItem> items) {
+    final text = Theme.of(context).textTheme;
+    Widget card(_ActionItem item) => Expanded(
+          child: Card(
+            margin: EdgeInsets.zero,
+            elevation: 0,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(20),
+              side: const BorderSide(color: AppColors.divider),
+            ),
+            child: InkWell(
+              onTap: item.onTap,
+              borderRadius: BorderRadius.circular(20),
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: AppColors.accent.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Icon(item.icon, size: 22, color: AppColors.accent),
+                    ),
+                    const SizedBox(height: 12),
+                    Text(item.shortLabel ?? item.label,
+                        style: text.titleSmall
+                            ?.copyWith(fontWeight: FontWeight.w600)),
+                    const SizedBox(height: 2),
+                    Text(item.shortDescription,
+                        style: text.bodySmall
+                            ?.copyWith(color: AppColors.textSecondary)),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+    return Column(
+      children: [
+        for (var i = 0; i < items.length; i += 2)
+          Padding(
+            padding: EdgeInsets.only(top: i == 0 ? 0 : 12),
+            child: IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  card(items[i]),
+                  if (i + 1 < items.length) ...[
+                    const SizedBox(width: 12),
+                    card(items[i + 1]),
+                  ],
+                ],
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
   Widget _buildSemanticSearchBanner(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
@@ -285,12 +438,15 @@ class AiDashboardScreen extends ConsumerWidget {
       _ActionItem(
         icon: Icons.chat_bubble_outline_rounded,
         label: 'General Chat',
+        shortDescription: 'Ask anything',
         description: 'Ask AI anything completely offline',
         onTap: () => context.push(AppRoutes.chatPath('general')),
       ),
       _ActionItem(
         icon: Icons.manage_search_rounded,
         label: 'DocChat (Upload & Vector Search)',
+        shortLabel: 'Ask a Document',
+        shortDescription: 'Chat with a PDF or Word file',
         description: 'Upload PDF/DOCX & search or chat with AI brain',
         onTap: () => _showDocSelector(context, ref, docsAsync, (id) {
           context.push(AppRoutes.chatPath(id));
@@ -299,6 +455,7 @@ class AiDashboardScreen extends ConsumerWidget {
       _ActionItem(
         icon: Icons.quiz_outlined,
         label: 'Study Guide',
+        shortDescription: 'Flashcards and quizzes',
         description: 'Generate flashcards & MCQ quizzes',
         onTap: () => _showDocSelector(context, ref, docsAsync, (id) {
           context.push(AppRoutes.studyModePath(id));
@@ -307,36 +464,51 @@ class AiDashboardScreen extends ConsumerWidget {
       _ActionItem(
         icon: Icons.auto_stories_rounded,
         label: 'Study Book Generator',
+        shortLabel: 'Study Book',
+        shortDescription: 'Make a printable guide',
         description: 'Compile printable A4 offline study guides',
         onTap: () => context.push(AppRoutes.studyBookGenerator),
       ),
       _ActionItem(
         icon: Icons.assignment_turned_in_outlined,
         label: 'Question Paper Generator',
+        shortLabel: 'Question Paper',
+        shortDescription: 'Make an exam from a syllabus',
         description: 'Upload syllabus & generate exam papers via AI Chat (PDF/Word Export)',
         onTap: () => context.push(AppRoutes.questionPaperGenerator),
       ),
       _ActionItem(
         icon: Icons.merge_type_rounded,
         label: 'PDF Page Organizer',
+        shortLabel: 'Organize PDF',
+        shortDescription: 'Merge, split and reorder',
         description: 'Merge, split, and drag-and-drop reorder PDF pages',
         onTap: () => context.push(AppRoutes.pdfOrganizer),
       ),
       _ActionItem(
         icon: Icons.document_scanner_rounded,
         label: 'Scanned OCR Extractor',
+        shortLabel: 'Scan to Text',
+        shortDescription: 'Read text from scans',
         description: 'Extract text from scanned PDFs & photo documents',
         onTap: () => context.push(AppRoutes.converter),
       ),
       _ActionItem(
         icon: Icons.assignment_outlined,
         label: 'Meeting Assistant',
+        shortLabel: 'Meeting Notes',
+        shortDescription: 'Minutes and action items',
         description: 'Generate minutes & action items',
         onTap: () => _showDocSelector(context, ref, docsAsync, (id) {
           context.push(AppRoutes.meetingAssistantPath(id));
         }),
       ),
     ];
+
+    if (!isDesktopLayout(context)) {
+      // General Chat is the Ask AI card.
+      return _buildActionRows(context, options.skip(1).toList());
+    }
 
     return Wrap(
       spacing: 12,
@@ -596,11 +768,17 @@ class _ActionItem {
   final IconData icon;
   final String label;
   final String description;
+
+  /// For the narrow phone cards; [label] is used when there is no short one.
+  final String? shortLabel;
+  final String shortDescription;
   final VoidCallback onTap;
 
   const _ActionItem({
     required this.icon,
     required this.label,
+    this.shortLabel,
+    required this.shortDescription,
     required this.description,
     required this.onTap,
   });

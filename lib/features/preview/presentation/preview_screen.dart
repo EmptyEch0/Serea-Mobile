@@ -11,6 +11,9 @@ import 'package:pdfrx/pdfrx.dart';
 import 'package:printing/printing.dart';
 import 'package:serea/core/utils/docx_to_text_util.dart';
 
+import '../../../core/services/local_llm_service.dart';
+import '../../../core/utils/fit_text.dart';
+import '../../../shared/widgets/markdown_text.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/responsive_utils.dart';
 import '../../../shared/widgets/ai_quick_prompts.dart';
@@ -254,15 +257,18 @@ class _PreviewScreenState extends ConsumerState<PreviewScreen> {
     });
     try {
       final res = await taskRunner();
+      if (!mounted) return;
       setState(() {
         _sidebarResponse = res;
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() {
-        _sidebarResponse = 'Error: $e\n\nPlease ensure Ollama or native llama.cpp is running.';
+        _sidebarResponse =
+            e is AiException ? e.message : 'Something went wrong. Please try again.';
       });
     } finally {
-      setState(() => _isSidebarLoading = false);
+      if (mounted) setState(() => _isSidebarLoading = false);
     }
   }
 
@@ -283,7 +289,7 @@ class _PreviewScreenState extends ConsumerState<PreviewScreen> {
 
       final llm = ref.read(llmServiceProvider);
       final prompt = 'Explain the following text or concept in clear and simple terms. Provide context if necessary:\n\n"$text"';
-      final response = await llm.generate(prompt: prompt);
+      final response = await generateOrThrow(llm, prompt);
       
       await cache.putResponse(doc.id, cacheKey, response);
       return response;
@@ -307,7 +313,7 @@ class _PreviewScreenState extends ConsumerState<PreviewScreen> {
 
       final llm = ref.read(llmServiceProvider);
       final prompt = 'Rewrite the following text to make it simpler, more concise, and easier to understand. Keep the original meaning:\n\n"$text"';
-      final response = await llm.generate(prompt: prompt);
+      final response = await generateOrThrow(llm, prompt);
       
       await cache.putResponse(doc.id, cacheKey, response);
       return response;
@@ -331,7 +337,7 @@ class _PreviewScreenState extends ConsumerState<PreviewScreen> {
 
       final llm = ref.read(llmServiceProvider);
       final prompt = 'Translate the following text to $targetLang. Output ONLY the translated text, no preamble:\n\n"$text"';
-      final response = await llm.generate(prompt: prompt);
+      final response = await generateOrThrow(llm, prompt);
       
       await cache.putResponse(doc.id, cacheKey, response);
       return response;
@@ -343,21 +349,20 @@ class _PreviewScreenState extends ConsumerState<PreviewScreen> {
     _runSidebarAiTask('Generate Quiz', () async {
       final cache = ref.read(responseCacheServiceProvider);
       final contextText = text.isNotEmpty ? text : doc.name;
-      final cacheKey = 'quiz_${ref.read(cacheManagerProvider).calculateStringSha256(contextText)}';
+      final cacheKey = 'quiz_v2_${ref.read(cacheManagerProvider).calculateStringSha256(contextText)}';
       final cached = await cache.getResponse(doc.id, cacheKey);
       if (cached != null) return cached as String;
 
       final llm = ref.read(llmServiceProvider);
       String promptContext = text;
       if (promptContext.isEmpty) {
-        final vectorDb = ref.read(vectorDbRepositoryProvider);
-        final chunks = await vectorDb.similaritySearch(List.filled(384, 0.0), limit: 3, documentId: doc.id);
-        promptContext = chunks.map((c) => c.text).join('\n');
+        promptContext = excerptsFor(
+            await ref.read(ragServiceProvider).documentText(doc.id), '', documentBudget(llm));
       }
 
       final prompt = 'Based on the following context, generate a 3-question multiple choice quiz (MCQ). '
           'Provide options A, B, C, D and explicitly state the correct answer at the end of each question:\n\n=== CONTEXT ===\n$promptContext\n===';
-      final response = await llm.generate(prompt: prompt);
+      final response = await generateOrThrow(llm, prompt);
       
       await cache.putResponse(doc.id, cacheKey, response);
       return response;
@@ -369,20 +374,19 @@ class _PreviewScreenState extends ConsumerState<PreviewScreen> {
     _runSidebarAiTask('Generate Notes', () async {
       final cache = ref.read(responseCacheServiceProvider);
       final contextText = text.isNotEmpty ? text : doc.name;
-      final cacheKey = 'notes_${ref.read(cacheManagerProvider).calculateStringSha256(contextText)}';
+      final cacheKey = 'notes_v2_${ref.read(cacheManagerProvider).calculateStringSha256(contextText)}';
       final cached = await cache.getResponse(doc.id, cacheKey);
       if (cached != null) return cached as String;
 
       final llm = ref.read(llmServiceProvider);
       String promptContext = text;
       if (promptContext.isEmpty) {
-        final vectorDb = ref.read(vectorDbRepositoryProvider);
-        final chunks = await vectorDb.similaritySearch(List.filled(384, 0.0), limit: 3, documentId: doc.id);
-        promptContext = chunks.map((c) => c.text).join('\n');
+        promptContext = excerptsFor(
+            await ref.read(ragServiceProvider).documentText(doc.id), '', documentBudget(llm));
       }
 
       final prompt = 'Extract key bulleted notes, responsibilities, and main takeaways from this text:\n\n=== CONTEXT ===\n$promptContext\n===';
-      final response = await llm.generate(prompt: prompt);
+      final response = await generateOrThrow(llm, prompt);
       
       await cache.putResponse(doc.id, cacheKey, response);
       return response;
@@ -400,7 +404,7 @@ class _PreviewScreenState extends ConsumerState<PreviewScreen> {
 
     _runSidebarAiTask('Find Similar Pages', () async {
       final cache = ref.read(responseCacheServiceProvider);
-      final cacheKey = 'similar_${ref.read(cacheManagerProvider).calculateStringSha256(text)}';
+      final cacheKey = 'similar_v2_${ref.read(cacheManagerProvider).calculateStringSha256(text)}';
       final cached = await cache.getResponse(doc.id, cacheKey);
       if (cached != null) return cached as String;
 
@@ -409,6 +413,9 @@ class _PreviewScreenState extends ConsumerState<PreviewScreen> {
 
       // Generate embedding for selected text
       final embedding = await llm.getEmbedding(text);
+      if (embedding.isEmpty) {
+        throw const AiException("The AI search model isn't ready.");
+      }
 
       // Similarity search matching chunks in document
       final chunks = await vectorDb.similaritySearch(embedding, limit: 3, documentId: doc.id);
@@ -439,7 +446,7 @@ class _PreviewScreenState extends ConsumerState<PreviewScreen> {
 
       // RAG search context
       final promptWithContext = await rag.queryWithContext(query: query, documentId: doc.id);
-      final response = await llm.generate(prompt: promptWithContext);
+      final response = await generateOrThrow(llm, promptWithContext);
       return response;
     });
   }
@@ -662,10 +669,10 @@ class _PreviewScreenState extends ConsumerState<PreviewScreen> {
                             ],
                           ),
                         )
+                      : _sidebarResponse.isNotEmpty
+                      ? MarkdownText(_sidebarResponse, dense: true)
                       : SelectableText(
-                          _sidebarResponse.isEmpty
-                              ? 'Highlight document text and select an action or ask a question below.'
-                              : _sidebarResponse,
+                          'Highlight document text and select an action or ask a question below.',
                           style: Theme.of(context).textTheme.bodySmall?.copyWith(
                                 height: 1.6,
                                 color: AppColors.textPrimary,

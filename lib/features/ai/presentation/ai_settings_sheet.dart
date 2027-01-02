@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/config/providers.dart';
+import '../data/ai_settings.dart';
 import 'ai_dashboard_screen.dart';
 
 class AiSettingsSheet extends ConsumerStatefulWidget {
@@ -51,6 +52,7 @@ class _AiSettingsSheetState extends ConsumerState<AiSettingsSheet> {
     llm.temperature = _temperature;
     llm.contextLength = _contextLength;
     llm.enableThinking = _enableThinking;
+    saveAiSettings(ref.read(hiveServiceProvider).settingsBox, llm);
 
     ref.invalidate(llmStatusProvider);
     ref.invalidate(llmModelsProvider);
@@ -74,6 +76,7 @@ class _AiSettingsSheetState extends ConsumerState<AiSettingsSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final phone = Platform.isAndroid || Platform.isIOS;
     return Padding(
       padding: EdgeInsets.only(
         bottom: MediaQuery.of(context).viewInsets.bottom,
@@ -104,7 +107,7 @@ class _AiSettingsSheetState extends ConsumerState<AiSettingsSheet> {
             const Divider(),
             const SizedBox(height: 16),
 
-            if (Platform.isAndroid || Platform.isIOS) ...[
+            if (phone) ...[
               Card(
                 color: AppColors.secondaryBackground,
                 elevation: 0,
@@ -216,10 +219,11 @@ class _AiSettingsSheetState extends ConsumerState<AiSettingsSheet> {
                 labelText: 'Context Length (Tokens)',
                 prefixIcon: Icon(Icons.analytics_outlined),
               ),
-              items: const [
-                DropdownMenuItem(value: 2048, child: Text('2048 Tokens')),
-                DropdownMenuItem(value: 4096, child: Text('4096 Tokens (Recommended)')),
-                DropdownMenuItem(value: 8192, child: Text('8192 Tokens')),
+              items: [
+                // More is slower and uses more memory, which a phone is short of.
+                DropdownMenuItem(value: 2048, child: Text(phone ? '2048 Tokens (Recommended)' : '2048 Tokens')),
+                DropdownMenuItem(value: 4096, child: Text(phone ? '4096 Tokens (Slower)' : '4096 Tokens (Recommended)')),
+                const DropdownMenuItem(value: 8192, child: Text('8192 Tokens')),
               ],
               onChanged: (val) {
                 if (val != null) setState(() => _contextLength = val);

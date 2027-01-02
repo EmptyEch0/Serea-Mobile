@@ -69,6 +69,7 @@ class DocumentOperationsNotifier extends Notifier<void> {
     if (doc != null) {
       await fileService.deleteFile(doc.path);
       await repo.delete(id);
+      await ref.read(vectorDbRepositoryProvider).deleteChunksForDocument(id);
     }
     refreshLists();
   }

@@ -147,6 +147,9 @@ class QpChatMessage {
   final QuestionPaper? paper;
   final bool isGenerating;
 
+  /// Set when this request failed: does it again.
+  final void Function()? retry;
+
   QpChatMessage({
     required this.id,
     required this.text,
@@ -154,5 +157,6 @@ class QpChatMessage {
     DateTime? timestamp,
     this.paper,
     this.isGenerating = false,
+    this.retry,
   }) : timestamp = timestamp ?? DateTime.now();
 }

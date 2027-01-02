@@ -1,14 +1,17 @@
 // Study Mode Screen.
 // Generates flashcards and MCQ quizzes offline using local AI prompts.
-import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../shared/widgets/ai_activity.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/config/providers.dart';
 import '../../../core/utils/responsive_utils.dart';
-import '../../cache/data/services/cache_services.dart';
+import '../../../core/services/local_llm_service.dart';
+import '../../../core/routing/app_router.dart';
+import '../../../shared/ai_done.dart';
+import '../domain/models/study_items.dart';
 
 class StudyModeScreen extends ConsumerStatefulWidget {
   const StudyModeScreen({super.key, required this.documentId});
@@ -21,9 +24,10 @@ class StudyModeScreen extends ConsumerStatefulWidget {
 
 class _StudyModeScreenState extends ConsumerState<StudyModeScreen> {
   bool _isLoading = false;
+  String? _problem;
   bool _showQuizzes = false; // false=flashcards, true=MCQs
-  List<_Flashcard> _flashcards = [];
-  List<_Quiz> _quizzes = [];
+  List<Flashcard> _flashcards = [];
+  List<QuizQuestion> _quizzes = [];
 
   // Active quiz state
   int? _selectedAnswerIndex;
@@ -34,147 +38,71 @@ class _StudyModeScreenState extends ConsumerState<StudyModeScreen> {
   int _activeCardIndex = 0;
   bool _isFlipped = false;
 
-  Future<void> _generateFlashcards() async {
-    setState(() => _isLoading = true);
+  Future<void> _generateFlashcards() => _generate(
+        name: 'Flashcards',
+        cacheKey: 'flashcards_v2',
+        again: _flashcards.isNotEmpty,
+        task: 'generate 5 flashcards as a JSON array of objects. '
+            'Each object MUST have keys: "front" (question/concept) and "back" (answer/definition).',
+        parse: parseFlashcards,
+        show: (cards) {
+          _flashcards = cards;
+          _activeCardIndex = 0;
+          _isFlipped = false;
+        },
+      );
 
+  Future<void> _generateQuizzes() => _generate(
+        name: 'Quiz',
+        cacheKey: 'quizzes_v2',
+        again: _quizzes.isNotEmpty,
+        task: 'generate 3 Multiple Choice Questions (MCQs) as a JSON array. '
+            'Each object MUST have keys: "question", "options" (array of 4 strings), and "correctIndex" (integer 0-3).',
+        parse: parseQuiz,
+        show: (quiz) {
+          _quizzes = quiz;
+          _activeQuizIndex = 0;
+          _score = 0;
+          _selectedAnswerIndex = null;
+        },
+      );
+
+  Future<void> _generate<T>({
+    required String name,
+    required String cacheKey,
+    required String task,
+    required bool again, // new ones, not the saved ones
+    required List<T> Function(String answer) parse,
+    required void Function(List<T> items) show,
+  }) async {
+    setState(() {
+      _isLoading = true;
+      _problem = null;
+    });
+    final router = GoRouter.maybeOf(context);
+    final path = AppRoutes.studyModePath(widget.documentId);
     try {
-      final responseCache = ref.read(responseCacheServiceProvider);
-      
-      // Check Layer 6 Cache
-      final cachedResponse = await responseCache.getResponse(widget.documentId, 'flashcards');
-      String response;
-
-      if (cachedResponse != null) {
-        response = cachedResponse as String;
-      } else {
-        final llm = ref.read(llmServiceProvider);
-        final vectorDb = ref.read(vectorDbRepositoryProvider);
-        
-        // Get some text from vector DB
-        final chunks = await vectorDb.similaritySearch(List.filled(384, 0.0), limit: 3, documentId: widget.documentId);
-        final contextText = chunks.map((c) => c.text).join('\n');
-
-        final prompt = 'Based on the following text, generate 5 flashcards as a JSON array of objects. '
-            'Each object MUST have keys: "front" (question/concept) and "back" (answer/definition). '
-            'Return ONLY the JSON array, no preamble or extra text.\n\n'
-            '=== TEXT ===\n$contextText\n===';
-
-        response = await llm.generate(prompt: prompt);
-        
-        // Cache the newly generated flashcards JSON
-        await responseCache.putResponse(widget.documentId, 'flashcards', response);
-      }
-      
-      // Extract JSON array
-      final cleanJson = _extractJson(response);
-      final list = jsonDecode(cleanJson) as List;
-      
-      setState(() {
-        _flashcards = list.map((item) => _Flashcard(
-          front: item['front'] ?? 'Question',
-          back: item['back'] ?? 'Answer',
-        )).toList();
-      });
+      final answer = await ref.read(ragServiceProvider).writeAbout(
+            widget.documentId,
+            cacheKey: cacheKey,
+            again: again,
+            prompt: (text) => 'Based on the following text, $task '
+                'Use only facts from the text. '
+                'Return ONLY the JSON array, no preamble or extra text.\n\n'
+                '=== TEXT ===\n$text\n===',
+            isUsable: (answer) => parse(answer).isNotEmpty,
+          );
+      if (mounted) setState(() => show(parse(answer)));
+      notifyAiDone(router, '$name ready', path);
     } catch (e) {
-      // Fallback local flashcards if Ollama connection is offline or parsing fails
-      setState(() {
-        _flashcards = [
-          _Flashcard(front: 'What is the primary topic of this document?', back: 'See document content for detailed offline analysis.'),
-          _Flashcard(front: 'How can you access local AI features?', back: 'By starting the Ollama application locally on your machine.'),
-          _Flashcard(front: 'Is data sent to any cloud server?', back: 'No, everything remains completely local on this device.'),
-        ];
-      });
+      if (mounted) {
+        setState(() => _problem =
+            e is AiException ? e.message : 'Something went wrong. Please try again.');
+      }
+      notifyAiDone(router, "$name couldn't be made", path);
     } finally {
-      setState(() => _isLoading = false);
+      if (mounted) setState(() => _isLoading = false);
     }
-  }
-
-  Future<void> _generateQuizzes() async {
-    setState(() => _isLoading = true);
-
-    try {
-      final responseCache = ref.read(responseCacheServiceProvider);
-      
-      // Check Layer 6 Cache
-      final cachedResponse = await responseCache.getResponse(widget.documentId, 'quizzes');
-      String response;
-
-      if (cachedResponse != null) {
-        response = cachedResponse as String;
-      } else {
-        final llm = ref.read(llmServiceProvider);
-        final vectorDb = ref.read(vectorDbRepositoryProvider);
-        
-        final chunks = await vectorDb.similaritySearch(List.filled(384, 0.0), limit: 3, documentId: widget.documentId);
-        final contextText = chunks.map((c) => c.text).join('\n');
-
-        final prompt = 'Based on the following text, generate 3 Multiple Choice Questions (MCQs) as a JSON array. '
-            'Each object MUST have keys: "question", "options" (array of 4 strings), and "correctIndex" (integer 0-3). '
-            'Return ONLY the JSON array, no preamble or extra text.\n\n'
-            '=== TEXT ===\n$contextText\n===';
-
-        response = await llm.generate(prompt: prompt);
-        
-        // Cache the newly generated quiz JSON
-        await responseCache.putResponse(widget.documentId, 'quizzes', response);
-      }
-
-      final cleanJson = _extractJson(response);
-      final list = jsonDecode(cleanJson) as List;
-
-      setState(() {
-        _quizzes = list.map((item) => _Quiz(
-          question: item['question'] ?? 'Quiz Question',
-          options: List<String>.from(item['options'] ?? ['Option A', 'Option B', 'Option C', 'Option D']),
-          correctIndex: item['correctIndex'] ?? 0,
-        )).toList();
-        _activeQuizIndex = 0;
-        _score = 0;
-        _selectedAnswerIndex = null;
-      });
-    } catch (_) {
-      setState(() {
-        _quizzes = [
-          _Quiz(
-            question: 'What is the primary privacy guarantee of DocFusion AI?',
-            options: ['Cloud Sync', '100% Offline execution', 'External API linking', 'Shared database servers'],
-            correctIndex: 1,
-          ),
-          _Quiz(
-            question: 'Which local service computes embeddings for document indexing?',
-            options: ['GoRouter', 'Riverpod', 'Ollama nomic-embed-text', 'Hive Storage'],
-            correctIndex: 2,
-          ),
-        ];
-        _activeQuizIndex = 0;
-        _score = 0;
-        _selectedAnswerIndex = null;
-      });
-    } finally {
-      setState(() => _isLoading = false);
-    }
-  }
-
-  String _extractJson(String response) {
-    // Basic helper to strip markdown blocks
-    var clean = response.trim();
-    if (clean.startsWith('```')) {
-      final lines = clean.split('\n');
-      if (lines.first.startsWith('```')) {
-        lines.removeAt(0);
-      }
-      if (lines.last.startsWith('```')) {
-        lines.removeLast();
-      }
-      clean = lines.join('\n');
-    }
-    // Extract first [ and last ]
-    final firstBracket = clean.indexOf('[');
-    final lastBracket = clean.lastIndexOf(']');
-    if (firstBracket != -1 && lastBracket != -1) {
-      return clean.substring(firstBracket, lastBracket + 1);
-    }
-    return clean;
   }
 
   @override
@@ -191,7 +119,7 @@ class _StudyModeScreenState extends ConsumerState<StudyModeScreen> {
       ),
       body: SafeArea(
         child: _isLoading
-            ? const Center(child: CircularProgressIndicator())
+            ? const Center(child: AiActivity(label: 'Making your study guide'))
             : SingleChildScrollView(
                 padding: EdgeInsets.symmetric(horizontal: padding, vertical: 20),
                 child: Column(
@@ -207,8 +135,9 @@ class _StudyModeScreenState extends ConsumerState<StudyModeScreen> {
                             onSelected: (val) {
                               setState(() {
                                 _showQuizzes = false;
-                                if (_flashcards.isEmpty) _generateFlashcards();
+                                _problem = null;
                               });
+                              if (_flashcards.isEmpty) _generateFlashcards();
                             },
                           ),
                         ),
@@ -220,8 +149,9 @@ class _StudyModeScreenState extends ConsumerState<StudyModeScreen> {
                             onSelected: (val) {
                               setState(() {
                                 _showQuizzes = true;
-                                if (_quizzes.isEmpty) _generateQuizzes();
+                                _problem = null;
                               });
+                              if (_quizzes.isEmpty) _generateQuizzes();
                             },
                           ),
                         ),
@@ -231,7 +161,14 @@ class _StudyModeScreenState extends ConsumerState<StudyModeScreen> {
                     const SizedBox(height: 32),
 
                     // Render Active Area
-                    _showQuizzes ? _buildQuizSection() : _buildFlashcardsSection(),
+                    if (_problem != null)
+                      AiFailed(
+                        _problem!,
+                        onRetry:
+                            _showQuizzes ? _generateQuizzes : _generateFlashcards,
+                      )
+                    else
+                      _showQuizzes ? _buildQuizSection() : _buildFlashcardsSection(),
                   ],
                 ),
               ),
@@ -379,7 +316,7 @@ class _StudyModeScreenState extends ConsumerState<StudyModeScreen> {
         const SizedBox(height: 20),
 
         // Options List
-        ...List.generate(4, (index) {
+        ...List.generate(quiz.options.length, (index) {
           final option = quiz.options[index];
           final isSelected = _selectedAnswerIndex == index;
           final isCorrect = quiz.correctIndex == index;
@@ -474,19 +411,4 @@ class _StudyModeScreenState extends ConsumerState<StudyModeScreen> {
       ],
     );
   }
-}
-
-class _Flashcard {
-  final String front;
-  final String back;
-
-  _Flashcard({required this.front, required this.back});
-}
-
-class _Quiz {
-  final String question;
-  final List<String> options;
-  final int correctIndex;
-
-  _Quiz({required this.question, required this.options, required this.correctIndex});
 }

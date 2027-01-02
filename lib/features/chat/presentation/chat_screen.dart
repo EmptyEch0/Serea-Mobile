@@ -9,6 +9,11 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/config/providers.dart';
 import '../../../core/routing/app_router.dart';
 import '../../../core/utils/responsive_utils.dart';
+import '../../../core/services/local_llm_service.dart';
+import '../../../core/utils/date_utils.dart';
+import '../../../shared/ai_done.dart';
+import '../../../shared/widgets/ai_activity.dart';
+import '../../../shared/widgets/markdown_text.dart';
 import '../domain/chat_session.dart';
 import '../domain/chat_message.dart';
 import '../domain/repositories/chat_repository.dart';
@@ -37,12 +42,23 @@ class ActiveMessagesNotifier extends StateNotifier<List<ChatMessage>> {
     }
   }
 
+  List<ChatMessage> get messages => state;
+
+  /// The answer being written ('' while thinking), or null. Kept here, so
+  /// leaving the chat and coming back still shows it.
+  final answering = ValueNotifier<String?>(null);
+  AnswerStop? stop;
+
   Future<void> appendMessage(ChatMessage msg) async {
+    if (!mounted) return; // the chat was deleted
     state = [...state, msg];
     await _chatRepo.addMessage(_sessionId, msg);
   }
 
   Future<void> clearSession() async {
+    stop?.press();
+    stop = null;
+    answering.value = null;
     state = [];
     await _chatRepo.deleteSession(_sessionId);
   }
@@ -63,7 +79,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   late String _sessionId;
   bool _isIndexing = false;
   double _indexProgress = 0.0;
-  bool _isAiThinking = false;
+  late final ActiveMessagesNotifier _chat;
+  bool get _isAiThinking => _chat.answering.value != null;
   String? _currentlyPlayingId;
   double _voiceSpeed = 0.5;
   bool _showSidebar = true;
@@ -72,11 +89,16 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   void initState() {
     super.initState();
     _sessionId = widget.documentId == 'general' ? 'general_chat' : 'chat_${widget.documentId}';
+    _chat = ref.read(activeMessagesProvider(_sessionId).notifier);
+    _chat.answering.addListener(_showAnswer);
     _setupChatSession();
+    // Load the model while the question is being typed.
+    ref.read(llmServiceProvider).checkConnection();
   }
 
   @override
   void dispose() {
+    _chat.answering.removeListener(_showAnswer);
     _textController.dispose();
     _scrollController.dispose();
     super.dispose();
@@ -87,16 +109,21 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     var session = await chatRepo.getSessionById(_sessionId);
     
     if (session == null) {
+      final doc = widget.documentId == 'general'
+          ? null
+          : await ref.read(documentRepositoryProvider).getById(widget.documentId);
       session = ChatSession(
         id: _sessionId,
-        title: widget.documentId == 'general' ? 'General AI Chat' : 'Chat with Document',
+        title: widget.documentId == 'general'
+            ? 'General AI Chat'
+            : doc?.name ?? 'Chat with Document',
         documentId: widget.documentId == 'general' ? null : widget.documentId,
         createdAt: DateTime.now(),
       );
       await chatRepo.createSession(session);
     }
 
-    if (widget.documentId != 'general') {
+    if (widget.documentId != 'general' && mounted) {
       await _checkAndIndexDocument();
     }
   }
@@ -104,33 +131,53 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   Future<void> _checkAndIndexDocument() async {
     final repo = ref.read(documentRepositoryProvider);
     final doc = await repo.getById(widget.documentId);
-    if (doc == null) return;
+    if (doc == null || !mounted) return;
 
-    // To prevent unnecessary indexing, check if the vector DB has chunks
-    final vectorDb = ref.read(vectorDbRepositoryProvider);
-    final chunks = await vectorDb.similaritySearch(List.filled(384, 0.0), limit: 1, documentId: widget.documentId);
-    
-    if (chunks.isEmpty) {
+    final indexed =
+        await ref.read(vectorDbRepositoryProvider).indexedDocumentIds();
+    if (!indexed.contains(widget.documentId) && mounted) {
       setState(() {
         _isIndexing = true;
         _indexProgress = 0.0;
       });
 
       final rag = ref.read(ragServiceProvider);
-      await rag.indexDocument(
-        documentId: widget.documentId,
-        filePath: doc.path,
-        fileExtension: doc.extension,
-        onProgress: (p) => setState(() => _indexProgress = p),
-      );
-
-      setState(() => _isIndexing = false);
+      try {
+        await rag.indexDocument(
+          documentId: widget.documentId,
+          filePath: doc.path,
+          fileExtension: doc.extension,
+          onProgress: (p) {
+            if (mounted) setState(() => _indexProgress = p);
+          },
+        );
+      } catch (_) {
+        // Questions still work: the AI gets the best matching parts instead.
+      } finally {
+        if (mounted) setState(() => _isIndexing = false);
+      }
     }
   }
 
   Future<void> _sendMessage() async {
     final text = _textController.text.trim();
     if (text.isEmpty || _isAiThinking) return;
+
+    // Read up front: the answer is still saved if this screen closes first.
+    final chat = _chat;
+    final stop = chat.stop = AnswerStop();
+    chat.answering.value = '';
+    final router = GoRouter.maybeOf(context);
+    final path = AppRoutes.chatPath(widget.documentId);
+    bool showText(String soFar) {
+      if (chat.stop == stop) chat.answering.value = soFar;
+      return true; // carries on when this screen closes
+    }
+
+    final monitor = ref.read(performanceMonitorProvider.notifier);
+    final llm = ref.read(llmServiceProvider);
+    final responseCache = ref.read(responseCacheServiceProvider);
+    final rag = ref.read(ragServiceProvider);
 
     _textController.clear();
     final uuid = const Uuid();
@@ -143,14 +190,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     );
 
     // Save and append user message
-    await ref.read(activeMessagesProvider(_sessionId).notifier).appendMessage(userMsg);
+    await chat.appendMessage(userMsg);
     _scrollToBottom();
 
-    setState(() => _isAiThinking = true);
-
     try {
-      final llm = ref.read(llmServiceProvider);
-      final responseCache = ref.read(responseCacheServiceProvider);
       String aiResponse = '';
 
       final totalStopwatch = Stopwatch()..start();
@@ -162,14 +205,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
 
       if (cachedResponse != null) {
         aiResponse = cachedResponse as String;
-        ref.read(performanceMonitorProvider.notifier).updateCacheLookupTime(totalStopwatch.elapsedMilliseconds);
-        ref.read(performanceMonitorProvider.notifier).updateLlmGenTime(0);
+        monitor.updateCacheLookupTime(totalStopwatch.elapsedMilliseconds);
+        monitor.updateLlmGenTime(0);
       } else {
         if (widget.documentId == 'general') {
           // Direct LLM conversation — filter out any previous error messages
-          final rawMessages = ref.read(activeMessagesProvider(_sessionId));
-          final cleanMessages = rawMessages.where((m) =>
-            !m.content.contains('Error connecting to local Ollama server') &&
+          final cleanMessages = chat.messages.where((m) =>
+            !isLlmError(m.content) &&
             !m.content.contains('The remote computer refused the network connection')
           ).toList();
 
@@ -179,25 +221,29 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           }).toList();
           
           final llmStopwatch = Stopwatch()..start();
-          aiResponse = await llm.chat(messagesList);
-          ref.read(performanceMonitorProvider.notifier).updateLlmGenTime(llmStopwatch.elapsedMilliseconds);
+          aiResponse = await stop.orStop(
+              (onText) => llm.chat(messagesList, onText: onText),
+              onText: showText);
+          monitor.updateLlmGenTime(llmStopwatch.elapsedMilliseconds);
         } else {
-          // RAG context retrieval
-          final rag = ref.read(ragServiceProvider);
-          final promptWithContext = await rag.queryWithContext(query: text, documentId: widget.documentId);
-          
           final llmStopwatch = Stopwatch()..start();
-          aiResponse = await llm.generate(prompt: promptWithContext);
-          ref.read(performanceMonitorProvider.notifier).updateLlmGenTime(llmStopwatch.elapsedMilliseconds);
+          aiResponse = await stop.orStop((onText) async {
+            final prompt = await rag.queryWithContext(
+                query: text, documentId: widget.documentId);
+            if (stop.pressed) return '';
+            return llm.generate(prompt: prompt, onText: onText);
+          }, onText: showText);
+          monitor.updateLlmGenTime(llmStopwatch.elapsedMilliseconds);
         }
 
-        // Cache the newly generated response if valid (not an error)
-        if (!aiResponse.contains('Error connecting to local Ollama server')) {
+        if (!stop.pressed) {
           await responseCache.putResponse(widget.documentId, text, aiResponse);
         }
       }
+      if (chat.stop != stop) return; // the chat was cleared meanwhile
+      if (stop.pressed && aiResponse.trim().isEmpty) return;
 
-      ref.read(performanceMonitorProvider.notifier).updateResponseTime(totalStopwatch.elapsedMilliseconds);
+      monitor.updateResponseTime(totalStopwatch.elapsedMilliseconds);
 
       // Extract citations if present
       final citations = <String>[];
@@ -223,18 +269,47 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         pageReferences: pageRefs,
       );
 
-      await ref.read(activeMessagesProvider(_sessionId).notifier).appendMessage(assistantMsg);
+      await chat.appendMessage(assistantMsg);
+      if (!stop.pressed) {
+        notifyAiDone(
+            router,
+            isLlmError(aiResponse)
+                ? 'Serea couldn\'t answer "$text"'
+                : 'Serea answered "$text"',
+            path);
+      }
     } catch (e) {
+      if (chat.stop != stop) return;
       final errorMsg = ChatMessage(
         id: uuid.v4(),
         role: 'assistant',
-        content: 'Error generating response: $e',
+        content: e is AiException
+            ? e.message
+            : 'Something went wrong. Please try again.',
         timestamp: DateTime.now(),
       );
-      await ref.read(activeMessagesProvider(_sessionId).notifier).appendMessage(errorMsg);
+      await chat.appendMessage(errorMsg);
+      notifyAiDone(router, 'Serea couldn\'t answer "$text"', path);
     } finally {
-      setState(() => _isAiThinking = false);
+      if (chat.stop == stop) {
+        chat.stop = null;
+        chat.answering.value = null;
+      }
       _scrollToBottom();
+    }
+  }
+
+  void _showAnswer() {
+    final atBottom = !_scrollController.hasClients ||
+        _scrollController.position.extentAfter < 80;
+    setState(() {});
+    // Follow the text, unless the user has scrolled up to read.
+    if (atBottom) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_scrollController.hasClients) {
+          _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
+        }
+      });
     }
   }
 
@@ -260,7 +335,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       // Strip markdown/citations for cleaner audio narration
       final cleanText = msg.content.replaceAll(RegExp(r'\[Page\s+\d+\]'), '').replaceAll(RegExp(r'[*#`]'), '');
       await voiceService.speak(cleanText, rate: _voiceSpeed);
-      setState(() => _currentlyPlayingId = null);
+      if (mounted) setState(() => _currentlyPlayingId = null);
     }
   }
 
@@ -289,9 +364,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           IconButton(
             icon: const Icon(Icons.delete_sweep_rounded),
             tooltip: 'Clear Chat History',
-            onPressed: () async {
-              await ref.read(activeMessagesProvider(_sessionId).notifier).clearSession();
-            },
+            onPressed: _clearChat,
           ),
           // DocChat (Edit Mode) button — only for document chats
           if (widget.documentId != 'general')
@@ -319,17 +392,19 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             child: _isIndexing ? _buildIndexingScreen() : Column(
               children: [
                 Expanded(
-                  child: messages.isEmpty ? _buildEmptyState() : ListView.builder(
+                  child: messages.isEmpty && !_isAiThinking ? _buildEmptyState() : ListView.builder(
                     controller: _scrollController,
                     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
-                    itemCount: messages.length,
+                    itemCount: messages.length + (_isAiThinking ? 1 : 0),
                     itemBuilder: (context, index) {
+                      if (index == messages.length) {
+                        return AiActivity(answer: _chat.answering.value!);
+                      }
                       final msg = messages[index];
                       return _buildMessageBubble(msg);
                     },
                   ),
                 ),
-                if (_isAiThinking) _buildThinkingIndicator(),
                 _buildInputBar(),
               ],
             ),
@@ -394,9 +469,18 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               runSpacing: 8,
               alignment: WrapAlignment.center,
               children: [
-                _buildPromptChip('Summarize this document'),
-                _buildPromptChip('What are the key points?'),
-                _buildPromptChip('List the action items'),
+                for (final prompt in widget.documentId == 'general'
+                    ? const [
+                        'Write a leave letter',
+                        'Explain photosynthesis simply',
+                        'Give me 5 study tips',
+                      ]
+                    : const [
+                        'Summarize this document',
+                        'What are the key points?',
+                        'List the action items',
+                      ])
+                  _buildPromptChip(prompt),
               ],
             ),
           ],
@@ -410,6 +494,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       label: Text(label),
       onPressed: () {
         _textController.text = label;
+        _sendMessage();
       },
     );
   }
@@ -434,13 +519,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              msg.content,
-              style: TextStyle(
-                color: isUser ? AppColors.textOnAccent : AppColors.textPrimary,
-                height: 1.5,
-              ),
-            ),
+            if (isUser)
+              Text(
+                msg.content,
+                style: const TextStyle(color: AppColors.textOnAccent, height: 1.5),
+              )
+            else
+              MarkdownText(msg.content, dense: true),
             if (msg.citations.isNotEmpty) ...[
               const SizedBox(height: 10),
               Wrap(
@@ -511,34 +596,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     );
   }
 
-  Widget _buildThinkingIndicator() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            decoration: BoxDecoration(
-              color: AppColors.surface,
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: const Row(
-              children: [
-                SizedBox(
-                  width: 14,
-                  height: 14,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-                SizedBox(width: 12),
-                Text('AI is generating response...', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
   Widget _buildInputBar() {
     return Container(
       padding: const EdgeInsets.all(12),
@@ -566,7 +623,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                   onSubmitted: (_) => _sendMessage(),
                   textInputAction: TextInputAction.send,
                   decoration: const InputDecoration(
-                    hintText: 'Type your message (Press Enter to send)...',
+                    hintText: 'Ask anything...',
                     border: InputBorder.none,
                     enabledBorder: InputBorder.none,
                     focusedBorder: InputBorder.none,
@@ -576,14 +633,58 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             ),
             const SizedBox(width: 8),
             IconButton.filled(
-              icon: const Icon(Icons.send_rounded, color: Colors.white),
+              icon: Icon(
+                  _isAiThinking ? Icons.stop_rounded : Icons.send_rounded,
+                  color: Colors.white),
+              tooltip: _isAiThinking ? 'Stop' : 'Send',
               style: IconButton.styleFrom(backgroundColor: AppColors.accent),
-              onPressed: _isAiThinking ? null : _sendMessage,
+              onPressed:
+                  _isAiThinking ? () => _chat.stop?.press() : _sendMessage,
             ),
           ],
         ),
       ),
     );
+  }
+
+  Future<void> _clearChat() async {
+    await _chat.clearSession();
+    // Start a new one, or the next messages would have nowhere to be saved.
+    if (mounted) await _setupChatSession();
+  }
+
+  static const _keepChoices = {
+    1: 'for 1 day',
+    7: 'for 7 days',
+    30: 'for 30 days',
+    0: 'forever',
+  };
+  static String _keepFor(int days) => _keepChoices[days] ?? 'for $days days';
+
+  Future<void> _setKeepDays(int days) async {
+    final chatRepo = ref.read(chatRepositoryProvider);
+    final now = chatRepo.keepDays;
+    if (days != 0 && (now == 0 || days < now)) {
+      final sure = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text('Keep chats ${_keepFor(days)}?'),
+          content: const Text(
+              "Older messages are deleted now, except in pinned chats. This can't be undone."),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Cancel')),
+            FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Delete older')),
+          ],
+        ),
+      );
+      if (sure != true) return;
+    }
+    await chatRepo.setKeepDays(days);
+    if (mounted) setState(() {});
   }
 
   Widget _buildSidebar(BuildContext context) {
@@ -606,22 +707,33 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               children: [
                 const Icon(Icons.history_toggle_off_rounded, size: 20, color: AppColors.accent),
                 const SizedBox(width: 8),
-                Text(
-                  'Chat History',
-                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
-                ),
-                const Spacer(),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: AppColors.accent.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(6),
+                Expanded(
+                  child: Text(
+                    'Chat History',
+                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.bold,
+                        ),
                   ),
-                  child: const Text(
-                    '24h Auto-Purge',
-                    style: TextStyle(fontSize: 9, fontWeight: FontWeight.w600, color: AppColors.accent),
+                ),
+                PopupMenuButton<int>(
+                  tooltip: 'How long chats are kept',
+                  initialValue: chatRepo.keepDays,
+                  onSelected: _setKeepDays,
+                  itemBuilder: (context) => [
+                    for (final MapEntry(:key, :value) in _keepChoices.entries)
+                      PopupMenuItem(value: key, child: Text('Keep $value')),
+                  ],
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Row(
+                      children: [
+                        Text(
+                          'Kept ${_keepFor(chatRepo.keepDays)}',
+                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.accent),
+                        ),
+                        const Icon(Icons.arrow_drop_down_rounded, size: 18, color: AppColors.accent),
+                      ],
+                    ),
                   ),
                 ),
               ],
@@ -705,7 +817,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           const Padding(
             padding: EdgeInsets.fromLTRB(16, 12, 16, 6),
             child: Text(
-              'Recent Threads (Purged after 24 hrs):',
+              'Pinned chats are always kept.',
               style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.textTertiary),
             ),
           ),
@@ -720,7 +832,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 if (sessions.isEmpty) {
                   return const Padding(
                     padding: EdgeInsets.all(16),
-                    child: Text('No active threads within 24h.', style: TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+                    child: Text('No chats yet.', style: TextStyle(fontSize: 11, color: AppColors.textSecondary)),
                   );
                 }
 
@@ -754,15 +866,40 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                             ),
                           ),
                           subtitle: Text(
-                            '${session.messages.length} msgs · ${session.lastMessageAt.hour}:${session.lastMessageAt.minute.toString().padLeft(2, '0')}',
+                            '${session.messages.length} msgs · ${AppDateUtils.relativeDate(session.lastMessageAt)}',
                             style: const TextStyle(fontSize: 10),
                           ),
-                          trailing: IconButton(
-                            icon: const Icon(Icons.close_rounded, size: 14),
-                            onPressed: () async {
-                              await chatRepo.deleteSession(session.id);
-                              setState(() {});
-                            },
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                icon: Icon(
+                                    session.pinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
+                                    size: 16,
+                                    color: session.pinned ? AppColors.accent : AppColors.iconSecondary),
+                                tooltip: session.pinned ? 'Unpin' : 'Pin: always keep this chat',
+                                visualDensity: VisualDensity.compact,
+                                onPressed: () async {
+                                  session.pinned = !session.pinned;
+                                  await chatRepo.saveSession(session);
+                                  if (mounted) setState(() {});
+                                },
+                              ),
+                              IconButton(
+                                icon: const Icon(Icons.close_rounded, size: 16),
+                                tooltip: 'Delete chat',
+                                visualDensity: VisualDensity.compact,
+                                onPressed: () async {
+                                  if (isSelected) {
+                                    await _clearChat();
+                                  } else {
+                                    await chatRepo.deleteSession(session.id);
+                                    ref.invalidate(activeMessagesProvider(session.id));
+                                  }
+                                  if (mounted) setState(() {});
+                                },
+                              ),
+                            ],
                           ),
                           onTap: () {
                             if (!isDesktopLayout(context)) Navigator.pop(context); // the drawer

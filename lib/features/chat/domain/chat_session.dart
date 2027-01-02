@@ -24,6 +24,10 @@ class ChatSession extends HiveObject {
   @HiveField(5)
   List<ChatMessage> messages;
 
+  /// Never deleted automatically.
+  @HiveField(6, defaultValue: false)
+  bool pinned;
+
   ChatSession({
     required this.id,
     required this.title,
@@ -31,6 +35,7 @@ class ChatSession extends HiveObject {
     required this.createdAt,
     DateTime? lastMessageAt,
     List<ChatMessage>? messages,
+    this.pinned = false,
   })  : lastMessageAt = lastMessageAt ?? DateTime.now(),
         messages = messages ?? [];
 
@@ -41,6 +46,7 @@ class ChatSession extends HiveObject {
     DateTime? createdAt,
     DateTime? lastMessageAt,
     List<ChatMessage>? messages,
+    bool? pinned,
   }) {
     return ChatSession(
       id: id ?? this.id,
@@ -49,6 +55,7 @@ class ChatSession extends HiveObject {
       createdAt: createdAt ?? this.createdAt,
       lastMessageAt: lastMessageAt ?? this.lastMessageAt,
       messages: messages ?? List.from(this.messages),
+      pinned: pinned ?? this.pinned,
     );
   }
 }

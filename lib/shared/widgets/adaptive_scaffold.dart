@@ -468,23 +468,137 @@ class _PhoneLayout extends ConsumerWidget {
     );
     return Scaffold(
       body: child,
-      floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
-      floatingActionButton: _CameraButton(onTap: () => startScan(context, ref)),
-      bottomNavigationBar: BottomAppBar(
-        color: AppColors.card,
-        surfaceTintColor: Colors.transparent,
-        elevation: 8,
-        shadowColor: AppColors.shadowMedium,
-        shape: const CircularNotchedRectangle(),
-        notchMargin: 8,
-        height: 68,
-        padding: EdgeInsets.zero,
-        child: Row(
-          children: [tab(0), tab(1), const SizedBox(width: 76), tab(2), tab(3)],
+      bottomNavigationBar: SafeArea(
+        top: false,
+        child: Container(
+          height: 68,
+          margin: const EdgeInsets.fromLTRB(14, 6, 14, 10),
+          decoration: BoxDecoration(
+            color: AppColors.card,
+            borderRadius: BorderRadius.circular(34),
+            border: Border.all(color: AppColors.divider),
+            boxShadow: const [
+              BoxShadow(
+                color: AppColors.shadowMedium,
+                blurRadius: 24,
+                offset: Offset(0, 8),
+              ),
+            ],
+          ),
+          child: Stack(
+            children: [
+              // The camera sits in the middle, so AI and Files are slots 3, 4.
+              Positioned.fill(
+                child: LiquidPill(
+                  slot: selected < 2 ? selected : selected + 1,
+                  slots: 5,
+                ),
+              ),
+              Material(
+                type: MaterialType.transparency,
+                child: Row(
+                  children: [
+                    tab(0),
+                    tab(1),
+                    Expanded(
+                      child: Center(
+                        child: _CameraButton(
+                          onTap: () => startScan(context, ref),
+                        ),
+                      ),
+                    ),
+                    tab(2),
+                    tab(3),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
+}
+
+/// The highlight behind the chosen tab. It flows like a drop: the front edge
+/// runs ahead, the back edge follows, and it thins while it is stretched.
+class LiquidPill extends StatefulWidget {
+  const LiquidPill({super.key, required this.slot, required this.slots});
+
+  final int slot;
+  final int slots;
+
+  @override
+  State<LiquidPill> createState() => _LiquidPillState();
+}
+
+class _LiquidPillState extends State<LiquidPill>
+    with SingleTickerProviderStateMixin {
+  late final _move = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 480),
+    value: 1,
+  );
+  late double _from = widget.slot.toDouble();
+
+  static const _front = Interval(0, 0.65, curve: Curves.easeOutCubic);
+  static const _back = Interval(0.2, 1, curve: Curves.easeOutBack);
+
+  /// Left and right edges, counted in slots.
+  (double, double) _edges() {
+    final to = widget.slot.toDouble();
+    double at(Curve curve) =>
+        _from + (to - _from) * curve.transform(_move.value);
+    return to >= _from
+        ? (at(_back), at(_front) + 1)
+        : (at(_front), at(_back) + 1);
+  }
+
+  @override
+  void didUpdateWidget(LiquidPill old) {
+    super.didUpdateWidget(old);
+    if (old.slot == widget.slot) return;
+    _from = old.slot.toDouble();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _move.value = 1;
+    } else {
+      _move.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _move.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) => AnimatedBuilder(
+      animation: _move,
+      builder: (context, _) {
+        final slot = box.maxWidth / widget.slots;
+        final (left, right) = _edges();
+        final thinner = ((right - left - 1) * 5).clamp(0.0, 12.0);
+        return Stack(
+          children: [
+            Positioned(
+              left: left * slot + 5,
+              width: ((right - left) * slot - 10).clamp(0.0, box.maxWidth),
+              top: 6 + thinner,
+              bottom: 6 + thinner,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: AppColors.accent.withValues(alpha: 0.13),
+                  borderRadius: BorderRadius.circular(28),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    ),
+  );
 }
 
 class _PhoneTab extends StatelessWidget {
@@ -501,22 +615,42 @@ class _PhoneTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = selected ? AppColors.accent : AppColors.iconSecondary;
-    return InkResponse(
-      onTap: onTap,
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(selected ? item.selectedIcon : item.icon, color: color),
-          const SizedBox(height: 4),
-          Text(
-            item.label,
-            style: TextStyle(
-              fontSize: 12,
-              color: color,
-              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: InkResponse(
+        onTap: onTap,
+        highlightShape: BoxShape.rectangle,
+        // The flowing pill is the feedback.
+        highlightColor: Colors.transparent,
+        splashColor: Colors.transparent,
+        containedInkWell: true,
+        borderRadius: BorderRadius.circular(28),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            AnimatedScale(
+              scale: selected ? 1.12 : 1,
+              duration: const Duration(milliseconds: 300),
+              curve: Curves.easeOutBack,
+              child: Icon(
+                selected ? item.selectedIcon : item.icon,
+                color: color,
+                size: 23,
+              ),
             ),
-          ),
-        ],
+            const SizedBox(height: 3),
+            Text(
+              item.label,
+              maxLines: 1,
+              style: TextStyle(
+                fontSize: 12,
+                color: color,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -535,8 +669,8 @@ class _CameraButton extends StatelessWidget {
       child: GestureDetector(
         onTap: onTap,
         child: Container(
-          width: 64,
-          height: 64,
+          width: 54,
+          height: 54,
           decoration: const BoxDecoration(
             shape: BoxShape.circle,
             gradient: LinearGradient(
@@ -550,15 +684,15 @@ class _CameraButton extends StatelessWidget {
             boxShadow: [
               BoxShadow(
                 color: AppColors.shadowGlow,
-                blurRadius: 16,
-                offset: Offset(0, 6),
+                blurRadius: 12,
+                offset: Offset(0, 4),
               ),
             ],
           ),
           child: const Icon(
             Icons.document_scanner_rounded,
             color: Colors.white,
-            size: 28,
+            size: 26,
           ),
         ),
       ),

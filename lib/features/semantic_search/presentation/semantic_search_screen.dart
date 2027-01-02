@@ -35,6 +35,9 @@ class SemanticSearchNotifier extends StateNotifier<AsyncValue<List<ChunkEntity>>
     state = const AsyncValue.loading();
     try {
       final queryEmbedding = await _llm.getEmbedding(query);
+      if (queryEmbedding.isEmpty) {
+        throw const AiException("The AI search model isn't ready.");
+      }
       final results = await _vectorDb.similaritySearch(queryEmbedding, limit: 10);
       state = AsyncValue.data(results);
     } catch (e, stack) {
@@ -52,6 +55,40 @@ class SemanticSearchScreen extends ConsumerStatefulWidget {
 
 class _SemanticSearchScreenState extends ConsumerState<SemanticSearchScreen> {
   final _searchController = TextEditingController();
+
+  /// What's happening with documents that can't be found yet, if anything.
+  String? _status;
+
+  @override
+  void initState() {
+    super.initState();
+    _addMissingDocuments();
+  }
+
+  Future<void> _addMissingDocuments() async {
+    final rag = ref.read(ragServiceProvider);
+    final search = ref.read(semanticSearchResultsProvider.notifier);
+    try {
+      var added = false;
+      await rag.indexMissing(
+        keepGoing: () => mounted,
+        onProgress: (done, total) {
+          added = true;
+          if (mounted) {
+            setState(() => _status = 'Reading your documents: $done of $total');
+          }
+        },
+      );
+      if (!mounted) return;
+      setState(() => _status = null);
+      if (added) search.performSearch(_searchController.text);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _status = e is AiException
+          ? '${e.message} Some documents may be missing from the results.'
+          : 'Some documents could not be read.');
+    }
+  }
 
   @override
   void dispose() {
@@ -84,10 +121,21 @@ class _SemanticSearchScreenState extends ConsumerState<SemanticSearchScreen> {
                 },
               ),
             ),
+            if (_status != null)
+              Padding(
+                padding: EdgeInsets.symmetric(horizontal: padding),
+                child: Text(
+                  _status!,
+                  style: Theme.of(context)
+                      .textTheme
+                      .bodySmall
+                      ?.copyWith(color: AppColors.textSecondary),
+                ),
+              ),
             Expanded(
               child: resultsAsync.when(
                 loading: () => const Center(child: CircularProgressIndicator()),
-                error: (e, _) => Center(child: Text('Search failed: $e')),
+                error: (e, _) => Center(child: Text(e is AiException ? e.message : 'Search failed. Please try again.')),
                 data: (results) {
                   if (_searchController.text.trim().isEmpty) {
                     return _buildEmptyState();
@@ -151,7 +199,7 @@ class _SemanticSearchScreenState extends ConsumerState<SemanticSearchScreen> {
             const Text('No conceptual matches found', style: TextStyle(fontWeight: FontWeight.w600)),
             const SizedBox(height: 4),
             Text(
-              'Try indexing more files or phrase your query differently.',
+              'Try describing it in different words.',
               style: TextStyle(color: AppColors.textTertiary, fontSize: 12),
             ),
           ],
@@ -164,6 +212,10 @@ class _SemanticSearchScreenState extends ConsumerState<SemanticSearchScreen> {
     return FutureBuilder(
       future: ref.read(documentRepositoryProvider).getById(chunk.documentId),
       builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.done &&
+            snapshot.data == null) {
+          return const SizedBox.shrink(); // deleted from the library
+        }
         final docName = snapshot.data?.name ?? 'Document';
         final extension = snapshot.data?.extension ?? '.pdf';
         final typeColor = AppColors.colorForExtension(extension);

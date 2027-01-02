@@ -7,7 +7,11 @@ import 'package:uuid/uuid.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/config/providers.dart';
 import '../../../core/utils/responsive_utils.dart';
+import '../../../core/services/local_llm_service.dart';
+import '../../../core/utils/fit_text.dart';
+import '../../../shared/widgets/ai_activity.dart';
 import '../domain/models/question_paper.dart';
+import '../data/question_paper_parser.dart';
 import '../data/services/question_paper_pdf_exporter.dart';
 import '../data/services/question_paper_docx_exporter.dart';
 
@@ -107,6 +111,10 @@ class _QuestionPaperGeneratorScreenState
       final text = extractionResult.fullText;
 
       if (!mounted) return;
+      if (extractionResult.isEmpty || extractionResult.pages.isEmpty) {
+        setState(() => _syllabusFileName = '');
+        throw const AiException('there is no text to read in it.');
+      }
 
       setState(() {
         _syllabusText = text;
@@ -153,8 +161,16 @@ class _QuestionPaperGeneratorScreenState
       final filePath = result.files.single.path!;
       final fileName = result.files.single.name;
       final fileExtension = result.files.single.extension ?? fileName.split('.').last;
+      await _solveQuestionPaper(filePath, fileName, fileExtension);
+    } catch (e) {
+      _showProblem(e, null);
+    }
+  }
 
-      final botMsgId = const Uuid().v4();
+  Future<void> _solveQuestionPaper(
+      String filePath, String fileName, String fileExtension) async {
+    final botMsgId = const Uuid().v4();
+    try {
       setState(() {
         _isGenerating = true;
         _messages.add(
@@ -172,8 +188,8 @@ class _QuestionPaperGeneratorScreenState
       final extractionResult = await extractor.extractText(filePath, fileExtension);
       final text = extractionResult.fullText;
 
-      if (text.trim().isEmpty) {
-        throw Exception('Could not extract readable text from question paper.');
+      if (extractionResult.isEmpty || extractionResult.pages.isEmpty) {
+        throw const AiException('There is no text to read in this question paper.');
       }
 
       final paper = await _generateSolutionsFromPaperText(fileName, text);
@@ -185,7 +201,8 @@ class _QuestionPaperGeneratorScreenState
         _messages.add(
           QpChatMessage(
             id: botMsgId,
-            text: '✅ Successfully solved Question Paper "$fileName"! Here are the comprehensive step-by-step model answers and solution key:',
+            text: '✅ Successfully solved Question Paper "$fileName"! Here are the comprehensive step-by-step model answers and solution key:'
+                '${text.length > documentBudget(ref.read(llmServiceProvider)) ? '\n\nThis paper is long, so some questions may be missing.' : ''}',
             isUser: false,
             paper: paper,
           ),
@@ -194,21 +211,50 @@ class _QuestionPaperGeneratorScreenState
       });
       _scrollToBottom();
     } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _isGenerating = false;
-      });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Error solving question paper: $e'),
-          backgroundColor: AppColors.error,
-        ),
-      );
+      _showProblem(
+          e, () => _solveQuestionPaper(filePath, fileName, fileExtension));
     }
   }
 
-  Future<QuestionPaper> _generateSolutionsFromPaperText(String fileName, String paperContent) async {
-    final llm = ref.read(llmServiceProvider);
+  /// Says that it failed. A paper is only ever shown if the AI wrote it.
+  void _showProblem(Object error, VoidCallback? retry) {
+    if (!mounted) return;
+    setState(() {
+      _messages.removeWhere((m) => m.isGenerating);
+      _messages.add(
+        QpChatMessage(
+          id: const Uuid().v4(),
+          text: error is AiException
+              ? error.message
+              : 'Something went wrong. Please try again.',
+          isUser: false,
+          retry: retry == null
+              ? null
+              : () {
+                  if (_isGenerating) return;
+                  setState(() => _messages.removeWhere((m) => m.retry != null));
+                  retry();
+                },
+        ),
+      );
+      _isGenerating = false;
+    });
+    _scrollToBottom();
+  }
+
+  Future<QuestionPaper> _askForPaper(String prompt, String request) async {
+    final answer = await generateOrThrow(ref.read(llmServiceProvider), prompt,
+        onText: (_) => mounted);
+    final paper = parseQuestionPaper(answer,
+        request: request, syllabusName: _syllabusFileName);
+    if (paper == null) {
+      throw const AiException(
+          "The AI didn't write any questions. Please try again.");
+    }
+    return paper;
+  }
+
+  Future<QuestionPaper> _generateSolutionsFromPaperText(String fileName, String paperContent) {
     final prompt = '''
 You are an expert academic professor and top-ranking examination solver.
 The user uploaded a Question Paper file ($fileName).
@@ -216,7 +262,7 @@ Analyze the question paper text below and generate comprehensive, high-scoring, 
 
 QUESTION PAPER CONTENT:
 ---
-$paperContent
+${excerptsFor(paperContent, '', documentBudget(ref.read(llmServiceProvider)))}
 ---
 
 Format the response clearly with titles and sections:
@@ -228,15 +274,7 @@ Q1. [Question Text] [Marks]
 ANSWER KEY: [Comprehensive model answer with introduction, key points, step-by-step breakdown, and conclusion]
 ''';
 
-    try {
-      final isConnected = await llm.checkConnection();
-      if (isConnected) {
-        final response = await llm.generate(prompt: prompt);
-        return _parseLlmResponse(response, 'Solved Question Paper $fileName');
-      }
-    } catch (_) {}
-
-    return _createFallbackPaper('Solved Question Paper $fileName');
+    return _askForPaper(prompt, 'Solved Question Paper $fileName');
   }
 
   void _scrollToBottom() {
@@ -256,23 +294,22 @@ ANSWER KEY: [Comprehensive model answer with introduction, key points, step-by-s
     if (text.isEmpty || _isGenerating) return;
 
     _promptController.clear();
-
-    final userMessageId = const Uuid().v4();
     setState(() {
       _messages.add(
         QpChatMessage(
-          id: userMessageId,
+          id: const Uuid().v4(),
           text: text,
           isUser: true,
         ),
       );
-      _isGenerating = true;
     });
+    await _answerRequest(text);
+  }
 
-    _scrollToBottom();
-
+  Future<void> _answerRequest(String text) async {
     final botMessageId = const Uuid().v4();
     setState(() {
+      _isGenerating = true;
       _messages.add(
         QpChatMessage(
           id: botMessageId,
@@ -302,35 +339,18 @@ ANSWER KEY: [Comprehensive model answer with introduction, key points, step-by-s
         );
         _isGenerating = false;
       });
+      _scrollToBottom();
     } catch (e) {
-      if (!mounted) return;
-
-      setState(() {
-        _messages.removeLast();
-        _messages.add(
-          QpChatMessage(
-            id: botMessageId,
-            text:
-                '⚠️ Question Paper Generation completed with structured format.\n(Note: Local AI engine generated fallback paper structure based on syllabus content).',
-            isUser: false,
-            paper: _createFallbackPaper(text),
-          ),
-        );
-        _isGenerating = false;
-      });
+      _showProblem(e, () => _answerRequest(text));
     }
-
-    _scrollToBottom();
   }
 
-  Future<QuestionPaper> _generateQuestionPaper(String userPrompt) async {
-    final llm = ref.read(llmServiceProvider);
+  Future<QuestionPaper> _generateQuestionPaper(String userPrompt) {
+    final budget = documentBudget(ref.read(llmServiceProvider));
 
     final syllabusContext = _syllabusText.isNotEmpty
-        ? (_syllabusText.length > 3000
-            ? _syllabusText.substring(0, 3000)
-            : _syllabusText)
-        : 'General Academic Syllabus: Computer Science, Mathematics, Science, Engineering & Humanities.';
+        ? excerptsFor(_syllabusText, userPrompt, budget)
+        : 'No syllabus was given. Use only the topics named in the request.';
 
     final systemPrompt = '''
 You are an expert academic examination paper creator.
@@ -359,238 +379,7 @@ Q1. [Model answer / key points]
 Q2. [Model answer / key points]
 ''';
 
-    try {
-      final isConnected = await llm.checkConnection();
-      if (isConnected) {
-        final response = await llm.generate(prompt: systemPrompt);
-        return _parseLlmResponse(response, userPrompt);
-      }
-    } catch (_) {}
-
-    return _createFallbackPaper(userPrompt);
-  }
-
-  QuestionPaper _parseLlmResponse(String rawResponse, String userPrompt) {
-    final lines = rawResponse.split('\n');
-
-    String title = 'Examination Question Paper';
-    String subject = _syllabusFileName.isNotEmpty
-        ? _syllabusFileName.split('.').first
-        : 'Academic Syllabus';
-    int totalMarks = 50;
-
-    final List<QuestionSection> sections = [];
-    List<QuestionItem> currentItems = [];
-    String currentSectionTitle = 'Section A - Questions';
-    String? currentInstruction;
-    int currentQNum = 1;
-
-    for (final line in lines) {
-      final trimmed = line.trim();
-      if (trimmed.startsWith('TITLE:')) {
-        title = trimmed.replaceAll('TITLE:', '').trim();
-      } else if (trimmed.startsWith('TOTAL MARKS:')) {
-        final digits = RegExp(r'\d+').firstMatch(trimmed)?.group(0);
-        if (digits != null) totalMarks = int.parse(digits);
-      } else if (trimmed.startsWith('SECTION')) {
-        if (currentItems.isNotEmpty) {
-          sections.add(
-            QuestionSection(
-              title: currentSectionTitle,
-              instruction: currentInstruction,
-              defaultMarksPerQuestion: 5,
-              items: List.from(currentItems),
-            ),
-          );
-          currentItems.clear();
-        }
-        currentSectionTitle = trimmed;
-      } else if (RegExp(r'^Q\d+\.').hasMatch(trimmed) ||
-          RegExp(r'^\d+\.').hasMatch(trimmed)) {
-        final marksMatch = RegExp(r'\[(\d+)\s*Marks?\]', caseSensitive: false)
-            .firstMatch(trimmed);
-        int marks = 5;
-        if (marksMatch != null) {
-          marks = int.tryParse(marksMatch.group(1) ?? '5') ?? 5;
-        } else if (userPrompt.toLowerCase().contains('10 mark') ||
-            userPrompt.contains('10m')) {
-          marks = 10;
-        } else if (userPrompt.toLowerCase().contains('2 mark') ||
-            userPrompt.contains('2m')) {
-          marks = 2;
-        }
-
-        final qText = trimmed
-            .replaceAll(RegExp(r'^Q\d+\.\s*'), '')
-            .replaceAll(RegExp(r'^\d+\.\s*'), '')
-            .replaceAll(RegExp(r'\[\d+\s*Marks?\]', caseSensitive: false), '')
-            .trim();
-
-        if (qText.isNotEmpty) {
-          currentItems.add(
-            QuestionItem(
-              number: currentQNum++,
-              text: qText,
-              marks: marks,
-              answerKey: 'Key concept: Relevant syllabus reference.',
-            ),
-          );
-        }
-      }
-    }
-
-    if (currentItems.isNotEmpty) {
-      sections.add(
-        QuestionSection(
-          title: currentSectionTitle,
-          instruction: currentInstruction,
-          defaultMarksPerQuestion: 5,
-          items: List.from(currentItems),
-        ),
-      );
-    }
-
-    if (sections.isEmpty) {
-      return _createFallbackPaper(userPrompt);
-    }
-
-    final calculatedTotal =
-        sections.fold(0, (sum, sec) => sum + sec.totalMarks);
-
-    return QuestionPaper(
-      id: const Uuid().v4(),
-      title: title,
-      subjectName: subject,
-      duration: calculatedTotal > 50 ? '3 Hours' : '1.5 Hours',
-      totalMarks: calculatedTotal > 0 ? calculatedTotal : totalMarks,
-      sections: sections,
-      fullRawMarkdown: rawResponse,
-      syllabusName: _syllabusFileName,
-    );
-  }
-
-  QuestionPaper _createFallbackPaper(String promptText) {
-    final isMcq = promptText.toLowerCase().contains('mcq') ||
-        promptText.toLowerCase().contains('multiple choice');
-    final is10Marks = promptText.toLowerCase().contains('10 mark') ||
-        promptText.contains('10-mark');
-    final is5Marks = promptText.toLowerCase().contains('5 mark') ||
-        promptText.contains('5-mark');
-
-    final subject = _syllabusFileName.isNotEmpty
-        ? _syllabusFileName.split('.').first.toUpperCase()
-        : 'SYLLABUS CORE CONCEPTS';
-
-    final List<QuestionItem> items = [];
-
-    final topics = [
-      'Fundamental Principles & Theoretical Foundations',
-      'System Architecture, Design Patterns & Modules',
-      'Data Structures, Algorithms & Operations',
-      'Practical Implementation & Case Studies',
-      'Optimization, Performance Tuning & Best Practices',
-      'Error Handling, Exception Management & Security',
-      'Integration, Verification & Comparative Analysis',
-      'Advanced Concepts & Future Scope',
-      'Analytical Evaluation & Problem Solving',
-      'Standard Metrics & Performance Indicators',
-    ];
-
-    int count = 10;
-    if (promptText.contains('5 questions') || promptText.contains('5 10')) {
-      count = 5;
-    } else if (promptText.contains('20')) {
-      count = 20;
-    }
-
-    for (int i = 1; i <= count; i++) {
-      final topic = topics[(i - 1) % topics.length];
-      if (isMcq) {
-        items.add(
-          QuestionItem(
-            number: i,
-            text:
-                'Which of the following best describes the core functionality of $topic in the syllabus context?',
-            marks: 1,
-            options: [
-              'Primary structural component ensuring modular execution',
-              'Secondary fallback mechanism for background tasks',
-              'Deprecated interface reserved for backward compatibility',
-              'Asynchronous utility for cache invalidation',
-            ],
-            answerKey:
-                'Option (A): Primary structural component ensuring modular execution.',
-            topic: topic,
-          ),
-        );
-      } else if (is10Marks) {
-        items.add(
-          QuestionItem(
-            number: i,
-            text:
-                'Elaborate in detail on $topic. Provide relevant diagrams, mathematical formulations, and step-by-step implementation logic.',
-            marks: 10,
-            answerKey:
-                '1. Definition & Context\n2. Key Architectural Components\n3. Implementation Steps\n4. Advantages & Limitations',
-            topic: topic,
-          ),
-        );
-      } else if (is5Marks) {
-        items.add(
-          QuestionItem(
-            number: i,
-            text:
-                'Explain the concept of $topic with clear examples and key characteristics.',
-            marks: 5,
-            answerKey:
-                'Core concept explanation, key features, and practical applications within syllabus domain.',
-            topic: topic,
-          ),
-        );
-      } else {
-        final marks = i % 2 == 0 ? 5 : 2;
-        items.add(
-          QuestionItem(
-            number: i,
-            text:
-                'Describe $topic as outlined in the syllabus and discuss its primary significance.',
-            marks: marks,
-            answerKey:
-                'Detailed breakdown of topic, definition, and core significance.',
-            topic: topic,
-          ),
-        );
-      }
-    }
-
-    final sectionTitle = isMcq
-        ? 'SECTION A — MULTIPLE CHOICE QUESTIONS'
-        : (is10Marks
-            ? 'SECTION B — ESSAY & DESCRIPTIVE QUESTIONS (10 MARKS EACH)'
-            : 'SECTION A — SHORT ANSWER QUESTIONS (5 MARKS EACH)');
-
-    final sectionInstruction = isMcq
-        ? 'Choose the correct option for each question. All questions carry equal marks.'
-        : 'Answer all questions in complete detail with diagrams where necessary.';
-
-    final totalMarks = items.fold(0, (sum, q) => sum + q.marks);
-
-    return QuestionPaper(
-      id: const Uuid().v4(),
-      title: 'EXAMINATION QUESTION PAPER',
-      subjectName: subject,
-      duration: totalMarks > 50 ? '3 Hours' : '1.5 Hours',
-      totalMarks: totalMarks,
-      sections: [
-        QuestionSection(
-          title: sectionTitle,
-          instruction: sectionInstruction,
-          defaultMarksPerQuestion: isMcq ? 1 : (is10Marks ? 10 : 5),
-          items: items,
-        ),
-      ],
-      syllabusName: _syllabusFileName,
-    );
+    return _askForPaper(systemPrompt, userPrompt);
   }
 
   Future<void> _exportPdf(QuestionPaper paper) async {
@@ -853,28 +642,20 @@ Q2. [Model answer / key points]
             ),
             const SizedBox(height: 10),
             if (msg.isGenerating)
-              const Row(
-                children: [
-                  SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
-                  SizedBox(width: 10),
-                  Text(
-                    'Reading syllabus & generating question paper...',
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: AppColors.textSecondary,
-                    ),
-                  ),
-                ],
-              )
+              AiActivity(label: msg.text)
             else
               Text(
                 msg.text,
                 style: const TextStyle(fontSize: 13.5, height: 1.4),
               ),
+            if (msg.retry != null) ...[
+              const SizedBox(height: 12),
+              FilledButton.icon(
+                onPressed: msg.retry,
+                icon: const Icon(Icons.refresh_rounded, size: 18),
+                label: const Text('Try again'),
+              ),
+            ],
             if (msg.paper != null) ...[
               const SizedBox(height: 16),
               _buildPaperPreviewCard(context, msg.paper!),

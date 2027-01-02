@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../../core/services/local_llm_service.dart';
 import '../cache_manager.dart';
 
 // Providers for each caching service
@@ -74,14 +75,14 @@ class EmbeddingCacheService {
 
   Future<List<double>?> getEmbedding(String documentHash, String text) async {
     final subKey = _cacheManager.calculateStringSha256(text);
-    final key = 'embed_${documentHash}_$subKey';
+    final key = 'embed2_${documentHash}_$subKey';
     final result = await _cacheManager.get<List<dynamic>>(key);
     return result?.map((e) => (e as num).toDouble()).toList();
   }
 
   Future<void> putEmbedding(String documentHash, String text, List<double> embedding) async {
     final subKey = _cacheManager.calculateStringSha256(text);
-    final key = 'embed_${documentHash}_$subKey';
+    final key = 'embed2_${documentHash}_$subKey';
     await _cacheManager.put(key, embedding);
   }
 }
@@ -111,10 +112,14 @@ class ResponseCacheService {
 
   Future<dynamic> getResponse(String documentHash, String actionType) async {
     final key = 'resp_${documentHash}_$actionType';
-    return await _cacheManager.get<dynamic>(key);
+    final cached = await _cacheManager.get<dynamic>(key);
+    // Older versions stored failures too.
+    return cached is String && isLlmError(cached) ? null : cached;
   }
 
   Future<void> putResponse(String documentHash, String actionType, dynamic data) async {
+    // A failure must not come back as the answer for the next 7 days.
+    if (data is String && (data.trim().isEmpty || isLlmError(data))) return;
     final key = 'resp_${documentHash}_$actionType';
     await _cacheManager.put(key, data, ttl: const Duration(days: 7));
   }

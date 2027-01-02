@@ -18,6 +18,7 @@ import '../services/collection_repository_impl.dart';
 import '../repositories/document_repository.dart';
 import '../repositories/collection_repository.dart';
 import '../services/local_llm_service.dart';
+import '../../features/ai/data/ai_settings.dart';
 import '../../features/ai/data/ollama_service.dart';
 import '../../features/ai/data/llama_cpp_service.dart';
 import '../../features/ai/data/voice_service.dart';
@@ -82,10 +83,11 @@ final collectionRepositoryProvider = Provider<CollectionRepository>((ref) {
 
 /// Local LLM service — uses Ollama on Desktop and llama.cpp on Mobile.
 final llmServiceProvider = Provider<LocalLlmService>((ref) {
-  if (Platform.isAndroid || Platform.isIOS) {
-    return LlamaCppService();
-  }
-  return OllamaService();
+  final LocalLlmService llm = Platform.isAndroid || Platform.isIOS
+      ? LlamaCppService()
+      : OllamaService();
+  loadAiSettings(ref.watch(hiveServiceProvider).settingsBox, llm);
+  return llm;
 });
 
 /// Vector Database repository.
@@ -97,7 +99,7 @@ final vectorDbRepositoryProvider = Provider<VectorDbRepository>((ref) {
 /// Chat sessions repository.
 final chatRepositoryProvider = Provider<ChatRepository>((ref) {
   final hiveService = ref.watch(hiveServiceProvider);
-  return ChatRepositoryImpl(hiveService.chatsBox);
+  return ChatRepositoryImpl(hiveService.chatsBox, hiveService.settingsBox);
 });
 
 /// RAG pipeline orchestrator.
@@ -106,7 +108,15 @@ final ragServiceProvider = Provider<RagService>((ref) {
   final vectorDb = ref.watch(vectorDbRepositoryProvider);
   final embeddingCache = ref.watch(embeddingCacheServiceProvider);
   final queryCache = ref.watch(queryCacheServiceProvider);
-  return RagService(llm, vectorDb, embeddingCache, queryCache, ref);
+  return RagService(
+    llm,
+    vectorDb,
+    embeddingCache,
+    queryCache,
+    ref,
+    ref.watch(documentRepositoryProvider),
+    ref.watch(textExtractionServiceProvider),
+  );
 });
 
 /// Offline text to speech service.

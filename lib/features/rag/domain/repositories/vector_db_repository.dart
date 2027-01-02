@@ -8,4 +8,7 @@ abstract class VectorDbRepository {
   Future<void> deleteChunksForDocument(String documentId);
   Future<void> clearAll();
   Future<int> count();
+
+  /// The documents that [similaritySearch] can find.
+  Future<Set<String>> indexedDocumentIds();
 }

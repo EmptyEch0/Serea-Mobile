@@ -23,6 +23,8 @@ class HiveVectorDbRepository implements VectorDbRepository {
     required int limit,
     String? documentId,
   }) async {
+    // No vector means no search model, not "everything matches equally".
+    if (queryVector.isEmpty) return const [];
     final allChunks = _box.values.toList();
     final List<_SimilarityResult> results = [];
 
@@ -61,6 +63,10 @@ class HiveVectorDbRepository implements VectorDbRepository {
   Future<int> count() async {
     return _box.length;
   }
+
+  @override
+  Future<Set<String>> indexedDocumentIds() async =>
+      {for (final chunk in _box.values) chunk.documentId};
 
   double _calculateCosineSimilarity(List<double> vecA, List<double> vecB) {
     if (vecA.isEmpty || vecB.isEmpty || vecA.length != vecB.length) {

@@ -23,13 +23,14 @@ class ChatSessionAdapter extends TypeAdapter<ChatSession> {
       createdAt: fields[3] as DateTime,
       lastMessageAt: fields[4] as DateTime?,
       messages: (fields[5] as List?)?.cast<ChatMessage>(),
+      pinned: fields[6] == null ? false : fields[6] as bool,
     );
   }
 
   @override
   void write(BinaryWriter writer, ChatSession obj) {
     writer
-      ..writeByte(6)
+      ..writeByte(7)
       ..writeByte(0)
       ..write(obj.id)
       ..writeByte(1)
@@ -41,7 +42,9 @@ class ChatSessionAdapter extends TypeAdapter<ChatSession> {
       ..writeByte(4)
       ..write(obj.lastMessageAt)
       ..writeByte(5)
-      ..write(obj.messages);
+      ..write(obj.messages)
+      ..writeByte(6)
+      ..write(obj.pinned);
   }
 
   @override

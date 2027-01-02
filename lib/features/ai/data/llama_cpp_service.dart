@@ -1,6 +1,7 @@
 import 'package:path_provider/path_provider.dart';
 import 'package:llamadart/llamadart.dart';
 import '../../../core/services/local_llm_service.dart';
+import '../../../core/utils/fit_text.dart';
 import 'model_downloads.dart';
 
 class LlamaCppService implements LocalLlmService {
@@ -16,9 +17,15 @@ class LlamaCppService implements LocalLlmService {
   set llmModel(String value) {
     if (value.trim().isNotEmpty && value.trim() != _llmModel) {
       _llmModel = value.trim();
-      _llmEngine?.dispose();
-      _llmEngine = null;
+      _unloadChat();
     }
+  }
+
+  /// The next question loads the model again, with the new settings.
+  void _unloadChat() {
+    final old = _llmEngine;
+    _llmEngine = null;
+    if (old != null) _lastAnswer.then((_) => old.dispose());
   }
 
   /// Null for the default chat model, which [ModelDownloads] stores.
@@ -43,8 +50,17 @@ class LlamaCppService implements LocalLlmService {
   @override
   int maxTokens = 1024;
   
+  int _contextLength = 2048; // Safe default for Realme 11x 6GB RAM
+
   @override
-  int contextLength = 2048; // Safe default for Realme 11x 6GB RAM
+  int get contextLength => _contextLength;
+
+  @override
+  set contextLength(int value) {
+    if (value == _contextLength) return;
+    _contextLength = value;
+    _unloadChat();
+  }
 
   @override
   bool enableThinking = false;
@@ -59,6 +75,16 @@ class LlamaCppService implements LocalLlmService {
     }
     return text;
   }
+
+  /// The batch defaults to the whole context, which costs about 1.7 GB more
+  /// memory: Android closed the app when a document was sent to the AI.
+  static ModelParams chatModelParams(int contextLength) => ModelParams(
+        contextSize: contextLength,
+        gpuLayers: 0, // Fallback to CPU for safe CPU/Vulkan compatibility
+        batchSize: 128,
+        microBatchSize: 128,
+        flashAttention: FlashAttention.enabled,
+      );
 
   LlamaEngine? _llmEngine;
   LlamaEngine? _embedEngine;
@@ -89,35 +115,32 @@ class LlamaCppService implements LocalLlmService {
       final llmSource =
           uri == null ? await _downloaded(AiModel.chat) : ModelSource.parse(uri);
 
-      // Initialize LLM Engine
-      final llmEngine = LlamaEngine(
-        LlamaBackend(),
-        modelDownloadManager: DefaultModelDownloadManager.auto(
-          appPrivateCacheDirectory: appCacheDir.path,
-        ),
-      );
-      
-      await llmEngine.loadModelSource(
-        llmSource,
-        modelParams: ModelParams(
-          contextSize: contextLength,
-          gpuLayers: 0, // Fallback to CPU for safe CPU/Vulkan compatibility
-        ),
-      );
-      
-      // Initialize Embedding Engine
-      final embedEngine = LlamaEngine(LlamaBackend());
-      
-      await embedEngine.loadModelSource(
-        embedSource,
-        modelParams: const ModelParams(
-          contextSize: 512,
-          gpuLayers: 0,
-        ),
-      );
+      // Only what's missing: changing a setting unloads just the chat model.
+      if (_llmEngine == null) {
+        final llmEngine = LlamaEngine(
+          LlamaBackend(),
+          modelDownloadManager: DefaultModelDownloadManager.auto(
+            appPrivateCacheDirectory: appCacheDir.path,
+          ),
+        );
+        await llmEngine.loadModelSource(
+          llmSource,
+          modelParams: chatModelParams(contextLength),
+        );
+        _llmEngine = llmEngine;
+      }
 
-      _llmEngine = llmEngine;
-      _embedEngine = embedEngine;
+      if (_embedEngine == null) {
+        final embedEngine = LlamaEngine(LlamaBackend());
+        await embedEngine.loadModelSource(
+          embedSource,
+          modelParams: const ModelParams(
+            contextSize: 512,
+            gpuLayers: 0,
+          ),
+        );
+        _embedEngine = embedEngine;
+      }
     } finally {
       _isInitializing = false;
     }
@@ -151,77 +174,97 @@ class LlamaCppService implements LocalLlmService {
   Future<String> generate({
     required String prompt,
     String? systemInstruction,
-  }) async {
+    OnAnswerText? onText,
+  }) =>
+      chat([
+        if (systemInstruction != null && systemInstruction.isNotEmpty)
+          {'role': 'system', 'content': systemInstruction},
+        {'role': 'user', 'content': prompt},
+      ], onText: onText);
+
+  /// The engine has one context, and a request that arrives while another is
+  /// running comes back empty, so they take turns.
+  Future<void> _lastAnswer = Future.value();
+
+  @override
+  Future<String> chat(List<Map<String, String>> messages, {OnAnswerText? onText}) {
+    final answer = _lastAnswer.then((_) => _answer(messages, onText));
+    _lastAnswer = answer;
+    return answer;
+  }
+
+  /// Never throws: failures come back as text (see [isLlmError]).
+  Future<String> _answer(
+      List<Map<String, String>> messages, OnAnswerText? onText) async {
     try {
+      // The screen that asked may have closed while this waited.
+      if (onText != null && !onText('')) return '';
       await _ensureInitialized();
-      if (_llmEngine == null) {
-        return 'Error: Local LLM Engine not initialized.';
-      }
+      final engine = _llmEngine;
+      if (engine == null) return 'Error: Local LLM Engine not initialized.';
 
-      final messages = <LlamaChatMessage>[];
-      if (systemInstruction != null && systemInstruction.isNotEmpty) {
-        messages.add(LlamaChatMessage.fromText(
-          role: LlamaChatRole.system,
-          text: systemInstruction,
-        ));
-      }
-      messages.add(LlamaChatMessage.fromText(
-        role: LlamaChatRole.user,
-        text: prompt,
-      ));
-
-      final result = await _llmEngine!.create(
-        messages,
+      final result = StringBuffer();
+      await for (final chunk in engine.create(
+        await _fitToContext(engine, messages),
         params: GenerationParams(
           maxTokens: maxTokens,
           temp: temperature,
           topP: topP,
         ),
-      ).map((chunk) => chunk.choices.first.delta.content ?? '').join();
-
-      return _cleanResponse(result);
+      )) {
+        final text = chunk.choices.first.delta.content ?? '';
+        if (text.isEmpty) continue;
+        result.write(text);
+        if (onText != null && !onText(_cleanResponse(result.toString()))) {
+          // Not `break`: the next turn must wait until the engine has stopped.
+          engine.cancelGeneration();
+        }
+      }
+      return _cleanResponse(result.toString());
     } catch (e) {
       return 'Local LLM inference error: $e';
     }
   }
 
-  @override
-  Future<String> chat(List<Map<String, String>> messages) async {
-    try {
-      await _ensureInitialized();
-      if (_llmEngine == null) {
-        return 'Error: Local LLM Engine not initialized.';
-      }
+  /// The engine refuses a prompt longer than its context, so old messages are
+  /// left out and a message that is still too long loses its middle.
+  Future<List<LlamaChatMessage>> _fitToContext(
+      LlamaEngine engine, List<Map<String, String>> messages) async {
+    const perMessage = 8; // role markers
+    final context = await engine.getContextSize();
+    final budget = context - maxTokens.clamp(0, context ~/ 2) - 64;
+    final roles = [for (final m in messages) m['role'] ?? 'user'];
+    final tokens = [
+      for (final m in messages)
+        await engine.tokenize(m['content'] ?? '', addSpecial: false),
+    ];
+    final kept = messagesThatFit(
+        roles, [for (final t in tokens) t.length + perMessage], budget);
+    final others = kept
+        .take(kept.length - 1)
+        .fold(0, (sum, i) => sum + tokens[i].length + perMessage);
 
-      final llamaMessages = messages.map((m) {
-        final roleStr = m['role'] ?? 'user';
-        final content = m['content'] ?? '';
-        
-        LlamaChatRole role;
-        if (roleStr == 'system') {
-          role = LlamaChatRole.system;
-        } else if (roleStr == 'assistant') {
-          role = LlamaChatRole.assistant;
-        } else {
-          role = LlamaChatRole.user;
-        }
-        
-        return LlamaChatMessage.fromText(role: role, text: content);
-      }).toList();
-
-      final result = await _llmEngine!.create(
-        llamaMessages,
-        params: GenerationParams(
-          maxTokens: maxTokens,
-          temp: temperature,
-          topP: topP,
+    return [
+      for (final i in kept)
+        LlamaChatMessage.fromText(
+          role: switch (roles[i]) {
+            'system' => LlamaChatRole.system,
+            'assistant' => LlamaChatRole.assistant,
+            _ => LlamaChatRole.user,
+          },
+          text: i == kept.last
+              ? await _shorten(engine, messages[i]['content'] ?? '', tokens[i],
+                  budget - others - perMessage)
+              : messages[i]['content'] ?? '',
         ),
-      ).map((chunk) => chunk.choices.first.delta.content ?? '').join();
+    ];
+  }
 
-      return _cleanResponse(result);
-    } catch (e) {
-      return 'Local LLM chat error: $e';
-    }
+  static Future<String> _shorten(
+      LlamaEngine engine, String text, List<int> tokens, int max) async {
+    if (tokens.length <= max) return text;
+    final (head, tail) = cutMiddle(tokens, max < 64 ? 64 : max);
+    return '${await engine.detokenize(head)}\n...\n${await engine.detokenize(tail)}';
   }
 
   @override
@@ -229,14 +272,13 @@ class LlamaCppService implements LocalLlmService {
     try {
       await _ensureInitialized();
       if (_embedEngine == null) {
-        return List.filled(384, 0.0);
+        return const [];
       }
 
       final vector = await _embedEngine!.embed(text);
       return vector.map((e) => e.toDouble()).toList();
     } catch (_) {
-      // Fallback pseudo-random embedding vector matching the mock dimension (384)
-      return List.generate(384, (i) => (text.codeUnitAt(i % text.length) / 255.0));
+      return const [];
     }
   }
 

@@ -62,7 +62,7 @@ class QuestionPaperPdfExporter {
               mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
               children: [
                 pw.Text(
-                  'DocFusion AI • Exam Paper Generator',
+                  'Serea • Exam Paper Generator',
                   style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600),
                 ),
                 pw.Text(

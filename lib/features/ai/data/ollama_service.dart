@@ -1,4 +1,5 @@
 // Ollama offline REST API service wrapper.
+import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import '../../../core/services/local_llm_service.dart';
@@ -118,6 +119,10 @@ class OllamaService implements LocalLlmService {
     return [];
   }
 
+  // For the whole answer, and a slow PC writes about 5 words a second. When
+  // Ollama isn't running the connection is refused at once.
+  static const _answerLimit = Duration(minutes: 10);
+
   Future<http.Response> _postRequest(String path, Object body) async {
     final primaryUri = Uri.parse('$baseUrl$path');
     try {
@@ -125,7 +130,9 @@ class OllamaService implements LocalLlmService {
         primaryUri,
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode(body),
-      ).timeout(const Duration(seconds: 45));
+      ).timeout(_answerLimit);
+    } on TimeoutException {
+      rethrow; // trying again would only wait as long again
     } catch (e) {
       if (baseUrl.contains('localhost')) {
         baseUrl = baseUrl.replaceAll('localhost', '127.0.0.1');
@@ -133,17 +140,21 @@ class OllamaService implements LocalLlmService {
           Uri.parse('$baseUrl$path'),
           headers: {'Content-Type': 'application/json'},
           body: jsonEncode(body),
-        ).timeout(const Duration(seconds: 45));
+        ).timeout(_answerLimit);
       }
       rethrow;
     }
   }
+
+  // ponytail: answers arrive whole here, so onText is unused; use
+  // 'stream': true if the desktop app needs live text too.
 
   /// Generates text from a system prompt + user query.
   @override
   Future<String> generate({
     required String prompt,
     String? systemInstruction,
+    OnAnswerText? onText,
   }) async {
     try {
       String? sys = systemInstruction;
@@ -182,7 +193,7 @@ class OllamaService implements LocalLlmService {
 
   /// Sends a chat message history and streams or returns the response.
   @override
-  Future<String> chat(List<Map<String, String>> messages) async {
+  Future<String> chat(List<Map<String, String>> messages, {OnAnswerText? onText}) async {
     try {
       final List<Map<String, String>> adjustedMessages = List.from(messages);
       if (!enableThinking) {
@@ -241,12 +252,9 @@ class OllamaService implements LocalLlmService {
         final embeddingList = data['embedding'] as List;
         return embeddingList.map((e) => (e as num).toDouble()).toList();
       }
-      // Fallback: Return empty/mock vector if embedding model is not present
-      return List.filled(384, 0.0);
+      return const [];
     } catch (_) {
-      // Return a pseudo-random embedding/mock vector to let local search function offline
-      // even if nomic-embed-text is not pulled yet
-      return List.generate(384, (i) => (text.codeUnitAt(i % text.length) / 255.0));
+      return const [];
     }
   }
 }

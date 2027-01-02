@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:serea/core/config/providers.dart';
+import 'package:serea/core/services/local_llm_service.dart';
 import 'package:serea/features/chat/domain/chat_message.dart';
 import 'package:serea/features/chat/domain/chat_session.dart';
 import 'package:serea/features/chat/domain/repositories/chat_repository.dart';
@@ -26,9 +27,16 @@ class _FakeChats extends Fake implements ChatRepository {
   );
 
   @override
+  int get keepDays => 30;
+  @override
   Future<ChatSession?> getSessionById(String id) async => session;
   @override
   Future<List<ChatSession>> getSessions() async => [session];
+}
+
+class _FakeLlm extends Fake implements LocalLlmService {
+  @override
+  Future<bool> checkConnection() async => true;
 }
 
 void main() {
@@ -44,7 +52,10 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(ProviderScope(
-      overrides: [chatRepositoryProvider.overrideWithValue(_FakeChats())],
+      overrides: [
+        chatRepositoryProvider.overrideWithValue(_FakeChats()),
+        llmServiceProvider.overrideWithValue(_FakeLlm()),
+      ],
       child: MaterialApp.router(
         theme: ThemeData(fontFamily: 'Roboto'),
         routerConfig: GoRouter(initialLocation: '/chat', routes: [

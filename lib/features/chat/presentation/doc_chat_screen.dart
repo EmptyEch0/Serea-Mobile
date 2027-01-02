@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:go_router/go_router.dart';
 import 'package:uuid/uuid.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -17,6 +18,13 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/config/providers.dart';
 import '../../../core/services/text_extraction_service.dart';
 import '../../../core/models/extracted_document_layout.dart';
+import '../../../core/services/local_llm_service.dart';
+import '../../../core/utils/fit_text.dart';
+import '../../../core/routing/app_router.dart';
+import '../../../shared/ai_done.dart';
+import '../../../shared/widgets/ai_activity.dart';
+import '../../../shared/widgets/markdown_text.dart';
+import '../../cache/data/services/cache_services.dart';
 import '../domain/chat_message.dart';
 
 class DocChatScreen extends ConsumerStatefulWidget {
@@ -38,9 +46,13 @@ class _DocChatScreenState extends ConsumerState<DocChatScreen> {
 
   // ── State ──
   bool _isProcessing = false;
+  bool _isEditing = false;
+  String _answerSoFar = '';
+  AnswerStop? _stop;
   bool _isExtracting = false;
   String _documentText = '';
   String _documentName = '';
+  String? _documentId; // null for a file picked here
 
   // ── Chat Messages ──
   final List<ChatMessage> _messages = [];
@@ -68,6 +80,8 @@ class _DocChatScreenState extends ConsumerState<DocChatScreen> {
     setState(() => _isExtracting = true);
 
     try {
+      final llm = ref.read(llmServiceProvider);
+      final extractor = ref.read(textExtractionServiceProvider);
       final docRepo = ref.read(documentRepositoryProvider);
       final doc = await docRepo.getById(widget.documentId);
 
@@ -79,8 +93,8 @@ class _DocChatScreenState extends ConsumerState<DocChatScreen> {
 
       _documentName = doc.name;
 
-      final extractor = ref.read(textExtractionServiceProvider);
       final result = await extractor.extractText(doc.path, doc.extension);
+      if (!mounted) return;
 
       if (result.isEmpty) {
         _addSystemMessage(
@@ -90,9 +104,12 @@ class _DocChatScreenState extends ConsumerState<DocChatScreen> {
       }
 
       _documentText = result.fullText;
+      _documentId = widget.documentId;
+      // Load the model while the user reads and types.
+      llm.checkConnection();
       _addSystemMessage(
         'Document loaded: $_documentName\n'
-        '${result.totalPages} page(s) • ${_documentText.split(RegExp(r'\\s+')).length} words\n\n'
+        '${result.totalPages} page(s) • ${_documentText.split(RegExp(r'\s+')).length} words\n\n'
         'You can now ask questions or give editing instructions like:\n'
         '• "Change the name John to Michael"\n'
         '• "Update the date to July 2026"\n'
@@ -102,7 +119,7 @@ class _DocChatScreenState extends ConsumerState<DocChatScreen> {
     } catch (e) {
       _addSystemMessage('Error loading document: $e');
     } finally {
-      setState(() => _isExtracting = false);
+      if (mounted) setState(() => _isExtracting = false);
     }
     if (widget.initialPrompt != null && _documentText.isNotEmpty && mounted) {
       _textController.text = widget.initialPrompt!;
@@ -129,6 +146,7 @@ class _DocChatScreenState extends ConsumerState<DocChatScreen> {
 
         final extractor = ref.read(textExtractionServiceProvider);
         final extractResult = await extractor.extractText(path, ext);
+        if (!mounted) return;
 
         if (extractResult.isEmpty) {
           _addSystemMessage(
@@ -138,12 +156,13 @@ class _DocChatScreenState extends ConsumerState<DocChatScreen> {
         }
 
         _documentText = extractResult.fullText;
+        _documentId = null;
         _modifiedText = null;
         _messages.clear();
 
         _addSystemMessage(
           'Document loaded: $name\n'
-          '${extractResult.totalPages} page(s) • ${_documentText.split(RegExp(r'\\s+')).length} words\n\n'
+          '${extractResult.totalPages} page(s) • ${_documentText.split(RegExp(r'\s+')).length} words\n\n'
           'You can give editing commands or ask questions about the document.',
         );
 
@@ -156,6 +175,7 @@ class _DocChatScreenState extends ConsumerState<DocChatScreen> {
   }
 
   void _addSystemMessage(String content) {
+    if (!mounted) return;
     setState(() {
       _messages.add(ChatMessage(
         id: _uuid.v4(),
@@ -186,19 +206,34 @@ class _DocChatScreenState extends ConsumerState<DocChatScreen> {
         timestamp: DateTime.now(),
       ));
       _isProcessing = true;
+      _isEditing = _isEditIntent(text);
+      _answerSoFar = '';
     });
     _scrollToBottom();
+    final stop = _stop = AnswerStop();
+    final router = GoRouter.maybeOf(context);
+    final cache = ref.read(responseCacheServiceProvider);
+    // An answer about the saved document can be kept, and opened again later.
+    final keep = widget.documentId != 'new' &&
+        widget.documentId == _documentId &&
+        _modifiedText == null;
+    final path = AppRoutes.docChatPath(widget.documentId, prompt: text);
 
     try {
       final llm = ref.read(llmServiceProvider);
       final currentText = _modifiedText ?? _documentText;
 
-      // Detect if this is an edit command or a question
-      final isEditCommand = _isEditIntent(text);
+      final budget = documentBudget(llm);
 
       String response;
 
-      if (isEditCommand) {
+      if (_isEditing && currentText.length > budget) {
+        // The AI has to write the whole document again. Sending only part of
+        // it would save a document with the rest missing.
+        _addSystemMessage(
+            'This document is too long for the AI to edit on this device. '
+            'You can still ask questions about it, or change it in the PDF Editor.');
+      } else if (_isEditing) {
         // ── Edit Mode: Send document + instruction to LLM ──
         final editPrompt = '''You are a precise document editor. The user wants to modify a document.
 
@@ -211,15 +246,25 @@ USER INSTRUCTION: $text
 
 Apply the user's requested change to the document text above. Return ONLY the complete modified document text with the changes applied. Do not add any explanations, comments, or formatting markers — return only the raw modified document content.''';
 
-        response = await llm.generate(
-          prompt: editPrompt,
-          systemInstruction:
-              'You are a document editor. Apply changes precisely and return only the modified document text.',
+        response = await stop.orStop(
+          (onText) => llm.generate(
+            prompt: editPrompt,
+            systemInstruction:
+                'You are a document editor. Apply changes precisely and return only the modified document text.',
+            onText: onText,
+          ),
+          onText: (_) => mounted,
         );
+        if (!mounted) return;
+        if (stop.pressed) {
+          // Half an edit would be a document with the rest missing.
+          _addSystemMessage("Stopped. Your document wasn't changed.");
+          return;
+        }
 
         // Store modified text
         if (response.trim().isNotEmpty &&
-            !response.contains('Error connecting')) {
+            !isLlmError(response)) {
           _modifiedText = response.trim();
 
           // Add a success message with action buttons
@@ -238,26 +283,67 @@ Apply the user's requested change to the document text above. Return ONLY the co
         }
       } else {
         // ── Q&A Mode: Answer questions about the document ──
+        final excerpts = excerptsFor(currentText, text, budget);
         final qaPrompt = '''Answer the following question based on the document content below.
 
 DOCUMENT:
 ---
-$currentText
+$excerpts
 ---
 
 QUESTION: $text
 
 Provide a helpful, accurate answer based only on the document content.''';
 
-        response = await llm.generate(prompt: qaPrompt);
-        _addSystemMessage(response);
+        final saved =
+            keep ? await cache.getResponse(widget.documentId, 'docchat_$text') : null;
+        response = saved is String
+            ? saved
+            : await stop.orStop(
+                (onText) => llm.generate(prompt: qaPrompt, onText: onText),
+                onText: (soFar) => _showAnswer(soFar) || keep);
+        if (stop.pressed && response.trim().isEmpty) return;
+        if (keep && !stop.pressed) {
+          await cache.putResponse(widget.documentId, 'docchat_$text', response);
+          if (!mounted) {
+            notifyAiDone(
+                router,
+                isLlmError(response)
+                    ? 'Serea couldn\'t answer "$text"'
+                    : 'Serea answered "$text"',
+                path);
+          }
+        }
+        final partial =
+            excerpts.length < currentText.length && !isLlmError(response);
+        _addSystemMessage(partial
+            ? '$response\n\nThis is a long document, so I read the most '
+                'relevant parts and not every page.'
+            : response);
       }
     } catch (e) {
-      _addSystemMessage('Error: $e');
+      _addSystemMessage('Something went wrong. Please try again.');
     } finally {
-      setState(() => _isProcessing = false);
+      if (mounted) setState(() => _isProcessing = false);
       _scrollToBottom();
     }
+  }
+
+  /// False once the screen has closed.
+  bool _showAnswer(String soFar) {
+    if (!mounted) return false;
+    final atBottom = !_scrollController.hasClients ||
+        _scrollController.position.extentAfter < 80;
+    setState(() => _answerSoFar = soFar);
+    // Follow the text, unless the user has scrolled up to read.
+    if (atBottom) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_scrollController.hasClients) {
+          _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
+        }
+      });
+    }
+    return true;
   }
 
   /// Detects whether the user message is an edit instruction vs a question.
@@ -284,7 +370,8 @@ Provide a helpful, accurate answer based only on the document content.''';
       'turn it',
       'swap',
     ];
-    return editKeywords.any((kw) => lower.contains(kw));
+    // Whole words: "address" is not "add".
+    return editKeywords.any((kw) => RegExp('\\b$kw\\b').hasMatch(lower));
   }
 
   /// Downloads the modified document as PDF.
@@ -332,7 +419,7 @@ Provide a helpful, accurate answer based only on the document content.''';
           child: pw.Row(
             mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
             children: [
-              pw.Text('Edited via DocFusion AI',
+              pw.Text('Edited via Serea',
                   style: const pw.TextStyle(
                       fontSize: 8, color: PdfColors.grey400)),
               pw.Text(
@@ -522,16 +609,21 @@ Provide a helpful, accurate answer based only on the document content.''';
                     controller: _scrollController,
                     padding: const EdgeInsets.symmetric(
                         horizontal: 16, vertical: 20),
-                    itemCount: _messages.length,
+                    itemCount: _messages.length + (_isProcessing ? 1 : 0),
                     itemBuilder: (context, index) {
+                      if (index == _messages.length) {
+                        return AiActivity(
+                          label: _isEditing
+                              ? 'Editing your document'
+                              : 'Reading your document',
+                          answer: _answerSoFar,
+                        );
+                      }
                       final msg = _messages[index];
                       return _buildMessageBubble(msg, index);
                     },
                   ),
           ),
-
-          // Thinking indicator
-          if (_isProcessing) _buildThinkingIndicator(),
 
           // Input bar
           _buildInputBar(),
@@ -702,13 +794,13 @@ Provide a helpful, accurate answer based only on the document content.''';
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            SelectableText(
-              msg.content,
-              style: TextStyle(
-                color: isUser ? AppColors.textOnAccent : AppColors.textPrimary,
-                height: 1.5,
-              ),
-            ),
+            if (isUser)
+              SelectableText(
+                msg.content,
+                style: const TextStyle(color: AppColors.textOnAccent, height: 1.5),
+              )
+            else
+              MarkdownText(msg.content, dense: true),
             // Copy button for AI messages
             if (!isUser) ...[
               const SizedBox(height: 8),
@@ -764,37 +856,6 @@ Provide a helpful, accurate answer based only on the document content.''';
     );
   }
 
-  Widget _buildThinkingIndicator() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-      child: Row(
-        children: [
-          Container(
-            padding:
-                const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            decoration: BoxDecoration(
-              color: AppColors.surface,
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: const Row(
-              children: [
-                SizedBox(
-                  width: 14,
-                  height: 14,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-                SizedBox(width: 12),
-                Text('Processing your request...',
-                    style: TextStyle(
-                        fontSize: 12, color: AppColors.textSecondary)),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
   Widget _buildInputBar() {
     return Container(
       padding: const EdgeInsets.all(12),
@@ -831,7 +892,7 @@ Provide a helpful, accurate answer based only on the document content.''';
                   decoration: InputDecoration(
                     hintText: _documentText.isEmpty
                         ? 'Upload a document first...'
-                        : 'Type an edit command or question (Press Enter to send)...',
+                        : 'Ask a question or give an edit...',
                     border: InputBorder.none,
                     enabledBorder: InputBorder.none,
                     focusedBorder: InputBorder.none,
@@ -842,11 +903,17 @@ Provide a helpful, accurate answer based only on the document content.''';
             ),
             const SizedBox(width: 8),
             IconButton.filled(
-              icon: const Icon(Icons.send_rounded, color: Colors.white),
+              icon: Icon(
+                  _isProcessing ? Icons.stop_rounded : Icons.send_rounded,
+                  color: Colors.white),
+              tooltip: _isProcessing ? 'Stop' : 'Send',
               style:
                   IconButton.styleFrom(backgroundColor: AppColors.accent),
-              onPressed:
-                  _isProcessing || _documentText.isEmpty ? null : _sendMessage,
+              onPressed: _isProcessing
+                  ? () => _stop?.press()
+                  : _documentText.isEmpty
+                      ? null
+                      : _sendMessage,
             ),
           ],
         ),
